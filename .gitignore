@@ -1,3 +1,9 @@
+
+#linux et image
+linux-*
+*.img
+share
+
 # Prerequisites
 *.d
 
@@ -54,3 +60,4 @@ dkms.conf
 
 # Other
 mkfs/test.img
+*~
