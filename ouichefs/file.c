@@ -12,6 +12,7 @@
 #include <linux/fs.h>
 #include <linux/buffer_head.h>
 #include <linux/mpage.h>
+#include <linux/uio.h>
 
 #include "ouichefs.h"
 #include "bitmap.h"
@@ -224,10 +225,57 @@ static int ouichefs_open(struct inode *inode, struct file *file) {
 	return 0;
 }
 
+/* Modification à partir d'ICI */
+
+ssize_t ouichefs_file_read_iter(struct kiocb *iocb, struct iov_iter *iter)
+{
+	size_t count = iov_iter_count(iter);
+	size_t retval = 0;
+	
+	// Cas demande 0 octets
+	if (count == 0)
+		return 0;
+
+	// Force le Direct IO Access
+	size_t pos = iocb->ki_pos;
+	struct file *filp = iocb->ki_filp;
+	struct inode *inode = filp->f_inode;
+
+	do {
+		struct buffer_head bh_data;
+		sector_t file_block_id = pos / OUICHEFS_BLOCK_SIZE;
+		if (ouichefs_file_get_block(inode, file_block_id, &bh_data, 0)) {
+			// gestion d'erreur TODO
+			return retval; // ERROR
+		}
+
+		// copier vers l'utilisateur
+		size_t start = pos % OUICHEFS_BLOCK_SIZE;
+		size_t nb_bytes = min((OUICHEFS_BLOCK_SIZE - start), (count - retval));
+		size_t ret = _copy_to_iter((char *) bh_data.b_data + start, nb_bytes, iter);
+		if (ret < 0){
+			brelse(&bh_data);
+			// gestion d'erreur TODO
+			return ret;
+		}
+		retval += ret;
+
+		// libérer le block lue
+		brelse(&bh_data);
+		
+		// déplacer le curseur
+		pos += nb_bytes;
+		
+	} while(retval != count);
+	return retval;
+}
+
+
 const struct file_operations ouichefs_file_ops = {
 	.owner = THIS_MODULE,
 	.open = ouichefs_open,
 	.llseek = generic_file_llseek,
-	.read_iter = generic_file_read_iter,
+	.read_iter = ouichefs_file_read_iter, //generic_file_read_iter,
 	.write_iter = generic_file_write_iter
 };
+
