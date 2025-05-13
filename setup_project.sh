@@ -1,6 +1,6 @@
 #!/bin/bash
 
-wget wget https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.5.7.tar.xz
+wget https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.5.7.tar.xz
 wget https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.5.7.tar.sign
 unxz ./linux-6.5.7.tar.xz
 gpg2 --verify ./linux-6.5.7.tar.sign
