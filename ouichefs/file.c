@@ -270,12 +270,62 @@ ssize_t ouichefs_file_read_iter(struct kiocb *iocb, struct iov_iter *iter)
 	return retval;
 }
 
+ssize_t ouiche_file_write_iter(struct file *file, const char __user *buf, size_t count, loff_t *pos)
+{
+	// pas obligé de copier tous les bytes de l'appli
+
+	size_t retval = 0;
+
+	// Cas demande 0 octets
+	if (count == 0)
+		return 0;
+
+	// début Ctrl+C Ctrl+V 
+	struct ouichefs_sb_info *sbi = OUICHEFS_SB(file->f_inode->i_sb);
+	int err;
+	uint32_t nr_allocs = 0;
+
+	/* Check if the write can be completed (enough space?) */
+	if (pos + len > OUICHEFS_MAX_FILESIZE)
+		return -ENOSPC;
+	nr_allocs = max(pos + len, file->f_inode->i_size) / OUICHEFS_BLOCK_SIZE;
+	if (nr_allocs > file->f_inode->i_blocks - 1)
+		nr_allocs -= file->f_inode->i_blocks - 1;
+	else
+		nr_allocs = 0;
+	if (nr_allocs > sbi->nr_free_blocks)
+		return -ENOSPC;
+	// fin Ctrl+C Ctrl+V
+
+	// void mark_buffer_dirty(struct buffer_head *bh)
+	// int sync_dirty_buffer(struct buffer_head *bh)
+	// besoin d'initialiser buffer_head pour pouvoir appeler les fonctions -> attendre Guillaume
+
+	// do while en allant jusqu'à min(fin du fichier, nb de bytes à copier)
+
+	// update offset
+
+	// update les inodes
+	// début Ctrl+C Ctrl+V
+	/* Update inode metadata */
+	inode->i_blocks = (inode->i_size / OUICHEFS_BLOCK_SIZE) + 1;
+	if ((inode->i_size % OUICHEFS_BLOCK_SIZE) != 0)
+		inode->i_blocks++;
+	inode->i_mtime = inode->i_ctime = current_time(inode);
+	mark_inode_dirty(inode);
+	// fin Ctrl+C Ctrl+V
+
+	// si nb bytes à copier < fin du fichier
+	// remplir les endroits vide du fichier
+
+	// return tnb bytes copiés
+}
 
 const struct file_operations ouichefs_file_ops = {
 	.owner = THIS_MODULE,
 	.open = ouichefs_open,
 	.llseek = generic_file_llseek,
 	.read_iter = ouichefs_file_read_iter, //generic_file_read_iter,
-	.write_iter = generic_file_write_iter
+	.write_iter = ouiche_file_write_iter //generic_file_write_iter
 };
 
