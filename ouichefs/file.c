@@ -227,50 +227,74 @@ static int ouichefs_open(struct inode *inode, struct file *file) {
 
 /* Modification à partir d'ICI */
 
-ssize_t ouichefs_file_read_iter(struct kiocb *iocb, struct iov_iter *iter)
+ssize_t ouichefs_file_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 {
-	size_t count = iov_iter_count(iter);
-	size_t retval = 0;
-	
 	// Cas demande 0 octets
 	if (count == 0)
 		return 0;
 
+	size_t retval = 0;
+	
 	// Force le Direct IO Access
-	size_t pos = iocb->ki_pos;
-	struct file *filp = iocb->ki_filp;
-	struct inode *inode = filp->f_inode;
+	struct inode *inode = file->f_inode;
+
+	pr_info("file size : %lld\n", inode->i_size);
 
 	do {
-		struct buffer_head bh_data;
-		sector_t file_block_id = pos / OUICHEFS_BLOCK_SIZE;
-		if (ouichefs_file_get_block(inode, file_block_id, &bh_data, 0)) {
+		//struct buffer_head bh_block, *bh_data;
+		/* struct buffer_head bh_block = {0,}; */
+		struct buffer_head bh_block = {0, }, *bh_data;
+		/* struct buffer_head *bh_block = alloc_buffer_head(GFP_KERNEL); */
+		/* if (IS_ERR(bh_block)) { */
+		/* 	// gestion d'erreur TODO */
+		/* 	return retval; // ERROR */
+		/* } */
+		
+		sector_t file_block_id = *pos / OUICHEFS_BLOCK_SIZE;
+		if (ouichefs_file_get_block(inode, file_block_id, &bh_block/* bh_block */, 0)) {
 			// gestion d'erreur TODO
 			return retval; // ERROR
 		}
 
+
+		pr_info("b_id : %llu, b_no : %llu\n", file_block_id, bh_block.b_blocknr/* bh_block->b_blocknr */);
+		bh_data = sb_bread(inode->i_sb, bh_block.b_blocknr);
+		pr_info("data : %p\n", bh_data->b_data);
+		/* pr_info("data string : %s\n", bh_data->b_data); */
+		//bh_data = sb_getblk(inode->i_sb, bh_block.b_blocknr);
+		
+	        if (IS_ERR(bh_data) || IS_ERR(bh_data->b_data)) {
+			// gestion d'erreur TODO
+			pr_info("erreur lecture block numéro %llu\n", bh_block.b_blocknr);
+			return 0; // ERROR
+		}
+
 		// copier vers l'utilisateur
-		size_t start = pos % OUICHEFS_BLOCK_SIZE;
-		size_t nb_bytes = min((OUICHEFS_BLOCK_SIZE - start), (count - retval));
-		size_t ret = _copy_to_iter((char *) bh_data.b_data + start, nb_bytes, iter);
-		if (ret < 0){
-			brelse(&bh_data);
+		size_t start = *pos % OUICHEFS_BLOCK_SIZE;
+		size_t nb_bytes = min((size_t) (inode->i_size - *pos),
+				      (size_t) min((OUICHEFS_BLOCK_SIZE - start),
+						   (count - retval)));
+		size_t ret = copy_to_user(buf, (char *) bh_data->b_data/* bh_block->b_data */ + start, nb_bytes);
+		pr_info("start : %lu, count : %lu, nb_bytes : %lu, ret : %lu, retval : %lu last_byte : %d, user last byte : %d\n", start, count, nb_bytes, ret, retval, bh_data->b_data[nb_bytes], buf[retval+nb_bytes-1]);
+		if (ret != 0){
+			brelse(bh_data);
 			// gestion d'erreur TODO
 			return ret;
 		}
-		retval += ret;
+		retval += nb_bytes;
 
 		// libérer le block lue
-		brelse(&bh_data);
+		brelse(bh_data);
 		
 		// déplacer le curseur
-		pos += nb_bytes;
+		*pos += nb_bytes;
 		
-	} while(retval != count);
+	} while(retval < count && *pos < inode->i_size);
+	pr_info("total read %lu\n", retval);
 	return retval;
 }
 
-ssize_t ouiche_file_write_iter(struct file *file, const char __user *buf, size_t count, loff_t *pos)
+ssize_t ouichefs_file_write(struct file *file, const char __user *buf, size_t count, loff_t *pos)
 {
 	// pas obligé de copier tous les bytes de l'appli
 
@@ -325,7 +349,9 @@ const struct file_operations ouichefs_file_ops = {
 	.owner = THIS_MODULE,
 	.open = ouichefs_open,
 	.llseek = generic_file_llseek,
-	.read_iter = ouichefs_file_read_iter, //generic_file_read_iter,
-	.write_iter = ouiche_file_write_iter //generic_file_write_iter
+	.read_iter = generic_file_read_iter,
+	.write_iter = generic_file_write_iter,
+	.read = ouichefs_file_read,
+	.write = ouichefs_file_write,
 };
 
