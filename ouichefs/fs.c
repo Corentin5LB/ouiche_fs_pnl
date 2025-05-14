@@ -11,6 +11,10 @@
 #include <linux/kernel.h>
 #include <linux/fs.h>
 
+#include <linux/list.h>
+#include <linux/kobject.h>
+
+#include "kobj_cache.h"
 #include "ouichefs.h"
 
 /*
@@ -28,6 +32,10 @@ struct dentry *ouichefs_mount(struct file_system_type *fs_type, int flags,
 	else
 		pr_info("'%s' mount success\n", dev_name);
 
+	if (mk_partition_kobj(dentry->d_sb,dev_name) == NULL) {
+		/* gestion d'erreur */
+	}
+
 	return dentry;
 }
 
@@ -36,6 +44,7 @@ struct dentry *ouichefs_mount(struct file_system_type *fs_type, int flags,
  */
 void ouichefs_kill_sb(struct super_block *sb)
 {
+	rm_partition_cache(sb);
 	kill_block_super(sb);
 
 	pr_info("unmounted disk\n");
@@ -66,6 +75,15 @@ static int __init ouichefs_init(void)
 		goto err_inode;
 	}
 
+	/* Initialization of the cache_list */
+	INIT_LIST_HEAD(&kobj_cache_list);
+	ouichefs_kobj = kobject_create_and_add("ouichefs",kernel_kobj);
+	if (IS_ERR(ouichfs_kobj)) {
+		/* faire la gestion d'erreur */
+		pr_err("kobject_create_and_add() failed\n");
+	}
+
+
 	pr_info("module loaded\n");
 	return 0;
 
@@ -85,6 +103,9 @@ static void __exit ouichefs_exit(void)
 
 	ouichefs_destroy_inode_cache();
 
+	clean_cache();
+	kobject_put(&ouichefs_kobj);
+	
 	pr_info("module unloaded\n");
 }
 

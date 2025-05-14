@@ -84,25 +84,39 @@ static ssize_t efficiency_show(struct kobject *kobj, struct kobj_attribute *attr
 
 
 /* __ATTR(name, rights, &read(), NULL) */
-/* Je crois qu'il faut que j'enregistre les ATTR en dehors
- * et que je ne mette que leurs .attr dans le tableau */
+
+/* verifier si on peut pas simplifier plutot que de faire 2 fois des trucs la */
+static struct kobj_attribute
+	free_blocks = __ATTR(free_blocks,0400,free_blocks_show,NULL),
+	use_blocks = __ATTR(use_blocks,0400,use_blocks_show,NULL),
+	sliced_blocks = __ATTR(sliced_blocks,0400,sliced_blocks_show,NULL),
+	total_free_slices = __ATTR(total_free_slices,0400,total_free_slices_show,NULL),
+	files = __ATTR(files,0400,files_show,NULL),
+	small_files = __ATTR(small_files,0400,small_files_show,NULL),
+	total_data_size = __ATTR(total_data_size,0400,total_data_size_show,NULL),
+	total_used_size = __ATTR(total_used_size,0400,total_used_size_show,NULL),
+	efficiency = __ATTR(efficiency,0400,efficiency_show,NULL);
+
 static struct attribute *attrs[] = {
-	__ATTR(free_blocks,0400,free_blocks_show,NULL),
-	__ATTR(use_blocks,0400,use_blocks_show,NULL),
-	__ATTR(sliced_blocks,0400,sliced_blocks_show,NULL),
-	__ATTR(total_free_slices,0400,total_free_slices_show,NULL),
-	__ATTR(files,0400,files_show,NULL),
-	__ATTR(small_files,0400,small_files_show,NULL),
-	__ATTR(total_data_size,0400,total_data_size_show,NULL),
-	__ATTR(total_used_size,0400,total_used_size_show,NULL),
-	__ATTR(efficiency,0400,efficiency_show,NULL),
+	&free_blocks.attr,
+	&use_blocks.attr,
+	&sliced_blocks.attr,
+	&total_free_slices.attr,
+	&files.attr,
+	&small_files.attr,
+	&total_data_size.attr,
+	total_used_size.attr,
+	&efficiency.attr,
 	NULL,
 };
 static struct attribute_group attr_grp = { .attrs = attrs, };
 
 
+/* Create a new kobject in /sys/ouichfs/ linked to the partition
+ * represented by the superblock sb */
 struct kobj_cache *mk_partition_kobj(struct super_block *sb, const char *dev_name)
 {
+	/* Creation of the cache object */
 	struct kobj_cache *kobj = kmalloc(sizeof(struct kobj_cache),GFP_KERNEL);
 	if (kobj == NULL) {
 		pr_err("kmalloc() failed\n");
@@ -112,12 +126,13 @@ struct kobj_cache *mk_partition_kobj(struct super_block *sb, const char *dev_nam
 	list_add(&kobj->cache,&kobj_cache_list);
 	kobj->sb = sb;
 
+	/* Creation of the /sys/ouichfs/<partition> directory and
+	 * sub_files defined in attr_grp */
 	kobj->kobj = kobject_create_and_add(dev_name,ouichfs_kobj);
 	if (IS_ERR(kobj->kobj)) {
 		pr_err("kobject_create_and_add() failed\n");
 		goto err_create;
 	}
-
 	if (sysfs_create_group(kobj, &attr_grp)) {
 		pr_err("sysfs_create_groupe() failed\n");
 		goto err_group;
@@ -135,25 +150,26 @@ err_kmalloc:
 }
 
 
+/* Destroy the /sys/ouichfs/<partition> kobject and
+ * remove it from the cache 
+ * DOES NOT FREE THE SUPERBLOCK */
 void rm_partition_cache(struct super_block *sb)
 {
 	struct kobj_cache *partition_kobj = get_cache_from_sb(sb);
-	list_del(partition_kobj->cache);
 	kobject_put(partition_kobj->kobj);
+	list_del(partition_kobj->cache);
 	kfree(partition_kobj);
 }
 
-
-/* dans l'init du module
-INIT_LIST_HEAD(&kobj_cache);
-ouichefs_kobj = kobject_create_and_add("ouichefs",kernel_kobj);
-if (IS_ERR(ouichfs_kobj)) {
-	pr_err("kobject_create_and_add() failed\n");
-	goto err_sysfs;
+/* Calls an equivalent of rm_partition_cache on each
+ * entry of the cache_list when the ouichfs vfs is
+ * unloaded */
+void clean_cache()
+{
+	struct kobj_cache *cursor, *temp;
+	list_for_each_entry_safe (cursor, temp, &kobj_cache_list, cache) {
+		list_del(cursor->cache);
+		kobject_put(cursor->kobj);
+		kfree(cursor);
+	}
 }
-
-
-
-kobject_put(&ouichefs_kobj);
-
-*/
