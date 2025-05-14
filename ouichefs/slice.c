@@ -204,7 +204,7 @@ int free_slice(struct super_block *sb, uint32_t slice)
 		brelse(bh_slice);
 
 		// Libère le bloc
-		put_bloc(sb_info, bno);
+		put_block(sb_info, bno);
 	} else {
 		// Remet le bloc en disque
 		mark_buffer_dirty(bh_slice);
