@@ -1,5 +1,5 @@
 obj-m += ouichefs.o
-ouichefs-objs := fs.o super.o inode.o file.o dir.o slice.o
+ouichefs-objs := fs.o super.o inode.o file.o dir.o slice.o kobj_cache.o
 
 #KERNELDIR ?= /lib/modules/$(shell uname -r)/build
 KERNELDIR ?= ../linux-6.5.7

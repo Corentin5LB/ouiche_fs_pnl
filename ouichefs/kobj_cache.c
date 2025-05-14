@@ -2,6 +2,7 @@
 #include <linux/list.h>
 #include <linux/sysfs.h>
 
+#include "ouichefs.h"
 #include "kobj_cache.h"
 
 
@@ -31,53 +32,54 @@ static inline struct kobj_cache *get_cache_from_sb(struct super_block *sb)
 }
 
 
-
+/* TODO : everything that just got a snprintf with a human readable string */
 static ssize_t free_blocks_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
 {
-	struct super_block *sb = get_sb_from_kobj(partition);
-	return snprintf(buf, 16, "%u\n", /* nr_free_blocks from sb */);
+	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(get_sb_from_kobj(partition));
+	return snprintf(buf, 16, "%u\n", sb_info->nr_free_blocks);
 }
 
-static ssize_t use_blocks_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+static ssize_t use_blocks_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
 {
-	struct super_block *sb = get_sb_from_kobj(partition);
-	return snprintf(buf, 16, "%u\n", /* (nr_blocks - nr_free_blocks) from sb */);
+	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(get_sb_from_kobj(partition));
+	return snprintf(buf, 16, "%u\n", sb_info->nr_blocks - sb_info->nr_free_blocks);
 }
 
-static ssize_t sliced_blocks_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+static ssize_t sliced_blocks_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
 {
-	struct super_block *sb = get_sb_from_kobj(partition);
-	return snprintf(buf, 16, "%u\n", nr_blocks-nr_free_blocks);
+	return snprintf(buf, 32,"SLICED_BLOCKS_SHOW");
 }
 
-static ssize_t total_free_slices_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+static ssize_t total_free_slices_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
 {
-	struct super_block *sb = get_sb_from_kobj(partition);
+	return snprintf(buf, 32,"TOTAL_FREE_SLICES_SHOW");
 }
 
-static ssize_t files_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+static ssize_t files_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
 {
-	struct super_block *sb = get_sb_from_kobj(partition);
+	return snprintf(buf, 32,"FILES_SHOW");
 }
 
-static ssize_t small_files_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+static ssize_t small_files_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
 {
-	struct super_block *sb = get_sb_from_kobj(partition);
+	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(get_sb_from_kobj(partition));
+	return snprintf(buf, 16, "%u\n", sb_info->nr_inodes);
 }
 
-static ssize_t total_data_size_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+static ssize_t total_data_size_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
 {
-	struct super_block *sb = get_sb_from_kobj(partition);
+	return snprintf(buf, 32,"TOTAL_DATA_SIZE_SHOW");
 }
 
-static ssize_t total_used_size_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+static ssize_t total_used_size_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
 {
-	struct super_block *sb = get_sb_from_kobj(partition);
+	return snprintf(buf, 32,"TOTAL_USED_SIZE_SHOW");
 }
 
-static ssize_t efficiency_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+static ssize_t efficiency_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
 {
-	struct super_block *sb = get_sb_from_kobj(partition);
+	return snprintf(buf, 32,"EFFICIENCY");
+	// correspond a total_used*100 / total_data_size
 }
 
 
@@ -105,70 +107,72 @@ static struct attribute *attrs[] = {
 	&files.attr,
 	&small_files.attr,
 	&total_data_size.attr,
-	total_used_size.attr,
+	&total_used_size.attr,
 	&efficiency.attr,
 	NULL,
 };
 static struct attribute_group attr_grp = { .attrs = attrs, };
 
 
-/* Create a new kobject in /sys/ouichfs/ linked to the partition
+/* Create a new kobject in /sys/ouichefs/ linked to the partition
  * represented by the superblock sb */
 struct kobj_cache *mk_partition_kobj(struct super_block *sb, const char *dev_name)
 {
 	/* Creation of the cache object */
-	struct kobj_cache *kobj = kmalloc(sizeof(struct kobj_cache),GFP_KERNEL);
-	if (kobj == NULL) {
+	struct kobj_cache *kobj_cache_entry = kmalloc(sizeof(struct kobj_cache),GFP_KERNEL);
+	if (kobj_cache_entry == NULL) {
 		pr_err("kmalloc() failed\n");
 		goto err_kmalloc;
 	}
 
-	list_add(&kobj->cache,&kobj_cache_list);
-	kobj->sb = sb;
+	list_add(&kobj_cache_entry->cache,&kobj_cache_list);
+	kobj_cache_entry->sb = sb;
 
-	/* Creation of the /sys/ouichfs/<partition> directory and
+	/* Creation of the /sys/ouichefs/<partition> directory and
 	 * sub_files defined in attr_grp */
-	kobj->kobj = kobject_create_and_add(dev_name,ouichfs_kobj);
-	if (IS_ERR(kobj->kobj)) {
+	 kobj_cache_entry->kobj = kobject_create_and_add(dev_name,ouichefs_kobj);
+	if (IS_ERR(kobj_cache_entry->kobj)) {
 		pr_err("kobject_create_and_add() failed\n");
 		goto err_create;
 	}
-	if (sysfs_create_group(kobj, &attr_grp)) {
+	if (sysfs_create_group(kobj_cache_entry->kobj, &attr_grp)) {
 		pr_err("sysfs_create_groupe() failed\n");
 		goto err_group;
 	}
 
-	return kobj;
+	return kobj_cache_entry;
 
 err_group:
-	kobject_put(kobj);
+	kobject_put(kobj_cache_entry->kobj);
 err_create:
-	list_del(&kobj->cache);
-	kfree(kobj);
+	list_del(&kobj_cache_entry->cache);
+	kfree(kobj_cache_entry);
 err_kmalloc:
-	return PTR_ERR(/*indiquer valeur d'erreur*/ 1);
+	/* Peut-etre faire une gestion plus fine d'erreurs
+	 * avec differents codes de retour */
+	return ERR_PTR(-1);
 }
 
 
-/* Destroy the /sys/ouichfs/<partition> kobject and
+/* Destroy the /sys/ouichefs/<partition> kobject and
  * remove it from the cache 
  * DOES NOT FREE THE SUPERBLOCK */
 void rm_partition_cache(struct super_block *sb)
 {
 	struct kobj_cache *partition_kobj = get_cache_from_sb(sb);
 	kobject_put(partition_kobj->kobj);
-	list_del(partition_kobj->cache);
+	list_del(&partition_kobj->cache);
 	kfree(partition_kobj);
 }
 
 /* Calls an equivalent of rm_partition_cache on each
- * entry of the cache_list when the ouichfs vfs is
+ * entry of the cache_list when the ouichefs vfs is
  * unloaded */
 void clean_cache()
 {
 	struct kobj_cache *cursor, *temp;
 	list_for_each_entry_safe (cursor, temp, &kobj_cache_list, cache) {
-		list_del(cursor->cache);
+		list_del(&cursor->cache);
 		kobject_put(cursor->kobj);
 		kfree(cursor);
 	}

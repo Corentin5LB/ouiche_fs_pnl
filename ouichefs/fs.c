@@ -78,7 +78,7 @@ static int __init ouichefs_init(void)
 	/* Initialization of the cache_list */
 	INIT_LIST_HEAD(&kobj_cache_list);
 	ouichefs_kobj = kobject_create_and_add("ouichefs",kernel_kobj);
-	if (IS_ERR(ouichfs_kobj)) {
+	if (IS_ERR(ouichefs_kobj)) {
 		/* faire la gestion d'erreur */
 		pr_err("kobject_create_and_add() failed\n");
 	}
@@ -104,8 +104,8 @@ static void __exit ouichefs_exit(void)
 	ouichefs_destroy_inode_cache();
 
 	clean_cache();
-	kobject_put(&ouichefs_kobj);
-	
+	kobject_put(ouichefs_kobj);
+
 	pr_info("module unloaded\n");
 }
 
