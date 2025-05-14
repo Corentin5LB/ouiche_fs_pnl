@@ -75,6 +75,8 @@ struct ouichefs_sb_info {
 
 	unsigned long *ifree_bitmap; /* In-memory free inodes bitmap */
 	unsigned long *bfree_bitmap; /* In-memory free blocks bitmap */
+
+	sector_t s_free_sliced_blocks; /* In-memory next partialy filled block */
 };
 
 struct ouichefs_file_index_block {
@@ -105,5 +107,27 @@ extern const struct address_space_operations ouichefs_aops;
 #define OUICHEFS_SB(sb) (sb->s_fs_info)
 #define OUICHEFS_INODE(inode) \
 	(container_of(inode, struct ouichefs_inode_info, vfs_inode))
+
+
+/* Modification à partir d'ICI */
+
+#define NB_SLICE OUICHEFS_BLOCK_SIZE >> 7
+#define SLICE_MAGIC 0xDEADBEEF
+
+
+struct ouichefs_file_metadata {
+	unint32_t sl_magic; /* Nombre magic, cas de corruption */
+	
+	uint32_t sl_bitmap; /* Champs de bits d'utilisation des slice */
+	uint32_t sl_nr_free_slice; /* Nombre de slice libre */
+	// Liste double chaînée.
+	sector_t sl_next_block; /* Prochain bloc de slice */
+	uint32_t sl_prev_block; /* Précedent bloc de slice */
+};
+
+#define METADATA(buffer_head) \
+	((struct ouichefs_file_metadata *) (buffer_head)->b_data)
+	
+
 
 #endif /* _OUICHEFS_H */
