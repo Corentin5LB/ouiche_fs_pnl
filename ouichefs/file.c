@@ -57,6 +57,7 @@ static int ouichefs_file_get_block(struct inode *inode, sector_t iblock,
 			goto brelse_index;
 		}
 		index->blocks[iblock] = bno;
+		pr_info("used block no : %d\n", bno);
 	} else {
 		bno = index->blocks[iblock];
 	}
@@ -228,19 +229,15 @@ static int ouichefs_open(struct inode *inode, struct file *file) {
 /* Modification à partir d'ICI */
 
 ssize_t ouichefs_file_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
-{
-	// Cas demande 0 octets
-	if (count == 0)
-		return 0;
-
+{	
+	// On demande directement du disque
 	size_t retval = 0;
-	
-	// Force le Direct IO Access
+        
 	struct inode *inode = file->f_inode;
 
 	pr_info("file size : %lld\n", inode->i_size);
 
-	do {
+	while(retval < count && *pos < inode->i_size) {
 		//struct buffer_head bh_block, *bh_data;
 		/* struct buffer_head bh_block = {0,}; */
 		struct buffer_head bh_block = {0, }, *bh_data;
@@ -259,23 +256,31 @@ ssize_t ouichefs_file_read(struct file *file, char __user *buf, size_t count, lo
 
 		pr_info("b_id : %llu, b_no : %llu\n", file_block_id, bh_block.b_blocknr/* bh_block->b_blocknr */);
 		bh_data = sb_bread(inode->i_sb, bh_block.b_blocknr);
-		pr_info("data : %p\n", bh_data->b_data);
-		/* pr_info("data string : %s\n", bh_data->b_data); */
+		pr_info("data : %p\n", (char *)bh_data->b_data);
 		//bh_data = sb_getblk(inode->i_sb, bh_block.b_blocknr);
 		
-	        if (IS_ERR(bh_data) || IS_ERR(bh_data->b_data)) {
+	        if (!bh_data || IS_ERR(bh_data)) {
 			// gestion d'erreur TODO
 			pr_info("erreur lecture block numéro %llu\n", bh_block.b_blocknr);
 			return 0; // ERROR
 		}
+
+		/* for (int i = 0; i < OUICHEFS_BLOCK_SIZE; i++) { */
+		/* 	pr_info("%x", (char)bh_data->b_data[i]); */
+		/* } */
+		pr_info("buffer size : %ld\n", bh_data->b_size);
+		//pr_info("data string : %s\n", (char *)bh_data->b_data);
 
 		// copier vers l'utilisateur
 		size_t start = *pos % OUICHEFS_BLOCK_SIZE;
 		size_t nb_bytes = min((size_t) (inode->i_size - *pos),
 				      (size_t) min((OUICHEFS_BLOCK_SIZE - start),
 						   (count - retval)));
-		size_t ret = copy_to_user(buf, (char *) bh_data->b_data/* bh_block->b_data */ + start, nb_bytes);
-		pr_info("start : %lu, count : %lu, nb_bytes : %lu, ret : %lu, retval : %lu last_byte : %d, user last byte : %d\n", start, count, nb_bytes, ret, retval, bh_data->b_data[nb_bytes], buf[retval+nb_bytes-1]);
+		size_t ret = copy_to_user(&buf[retval],
+					  &(bh_data->b_data[start])/* bh_block->b_data */,
+					  nb_bytes);
+		pr_info("start : %lu, count : %lu, nb_bytes : %lu, ret : %lu, retval : %lu last_byte : %d, user last byte : %d\n",
+			start, count, nb_bytes, ret, retval, ((char*)bh_data->b_data)[nb_bytes], buf[retval+nb_bytes-1]);
 		if (ret != 0){
 			brelse(bh_data);
 			// gestion d'erreur TODO
@@ -283,67 +288,71 @@ ssize_t ouichefs_file_read(struct file *file, char __user *buf, size_t count, lo
 		}
 		retval += nb_bytes;
 
-		// libérer le block lue
+		// libérer le block lu
 		brelse(bh_data);
 		
 		// déplacer le curseur
 		*pos += nb_bytes;
 		
-	} while(retval < count && *pos < inode->i_size);
+	}
 	pr_info("total read %lu\n", retval);
 	return retval;
 }
 
 ssize_t ouichefs_file_write(struct file *file, const char __user *buf, size_t count, loff_t *pos)
 {
-	// pas obligé de copier tous les bytes de l'appli
 
+	
+	// pas obligé de copier tous les bytes de l'appli
 	size_t retval = 0;
 
 	// Cas demande 0 octets
 	if (count == 0)
 		return 0;
 
-	// début Ctrl+C Ctrl+V 
-	struct ouichefs_sb_info *sbi = OUICHEFS_SB(file->f_inode->i_sb);
-	int err;
-	uint32_t nr_allocs = 0;
+	
+	struct inode *inode = file->f_inode;
 
-	/* Check if the write can be completed (enough space?) */
-	if (pos + len > OUICHEFS_MAX_FILESIZE)
-		return -ENOSPC;
-	nr_allocs = max(pos + len, file->f_inode->i_size) / OUICHEFS_BLOCK_SIZE;
-	if (nr_allocs > file->f_inode->i_blocks - 1)
-		nr_allocs -= file->f_inode->i_blocks - 1;
-	else
-		nr_allocs = 0;
-	if (nr_allocs > sbi->nr_free_blocks)
-		return -ENOSPC;
-	// fin Ctrl+C Ctrl+V
+	while (retval < count) {
+		struct buffer_head bh_block = {0, }, *bh_data;
+		sector_t file_block_id = *pos / OUICHEFS_BLOCK_SIZE;
+		if (ouichefs_file_get_block(inode, file_block_id, &bh_block, 1)) {
+			// gestion d'erreur TODO
+			return retval; // ERROR
+		}
+		pr_info("b_id : %llu, b_no : %llu\n", file_block_id, bh_block.b_blocknr);
 
-	// void mark_buffer_dirty(struct buffer_head *bh)
-	// int sync_dirty_buffer(struct buffer_head *bh)
-	// besoin d'initialiser buffer_head pour pouvoir appeler les fonctions -> attendre Guillaume
+		bh_data = sb_bread(inode->i_sb, bh_block.b_blocknr);
+		if (!bh_data || IS_ERR(bh_data)) {
+			// gestion d'erreur TODO
+			pr_info("erreur lecture block numéro %llu\n", bh_block.b_blocknr);
+			return 0; // ERROR
+		}
 
-	// do while en allant jusqu'à min(fin du fichier, nb de bytes à copier)
+		size_t start = *pos % OUICHEFS_BLOCK_SIZE;
+		size_t nb_bytes = min((bh_data->b_size - start),
+				      (count - retval));
+		size_t ret = copy_from_user(&(((char *) bh_data->b_data)[start]),
+					    &(buf[retval]), nb_bytes);
 
-	// update offset
+		if (ret != 0) {
+			brelse(bh_data);
+			// gestion d'erreur TODO
+			return ret;
+		}
 
-	// update les inodes
-	// début Ctrl+C Ctrl+V
-	/* Update inode metadata */
-	inode->i_blocks = (inode->i_size / OUICHEFS_BLOCK_SIZE) + 1;
-	if ((inode->i_size % OUICHEFS_BLOCK_SIZE) != 0)
-		inode->i_blocks++;
-	inode->i_mtime = inode->i_ctime = current_time(inode);
-	mark_inode_dirty(inode);
-	// fin Ctrl+C Ctrl+V
+		retval += nb_bytes;
+		*pos += nb_bytes;
 
-	// si nb bytes à copier < fin du fichier
-	// remplir les endroits vide du fichier
-
-	// return tnb bytes copiés
+		mark_buffer_dirty(bh_data);
+		sync_dirty_buffer(bh_data);
+		brelse(bh_data);
+	}
+	inode->i_size = max(inode->i_size, *pos);
+	pr_info("total write %lu\n", retval);
+	return retval;
 }
+
 
 const struct file_operations ouichefs_file_ops = {
 	.owner = THIS_MODULE,
