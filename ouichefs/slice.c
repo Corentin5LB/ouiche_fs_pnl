@@ -197,12 +197,20 @@ int free_slice(struct super_block *sb, uint32_t slice)
 		}
 		// Sort le bloc de l'état de slice (Peut être supprimé)
 		f_meta->sl_magic = 0;
+		
+		// Remet le bloc en disque
+		mark_buffer_dirty(bh_slice);
+		sync_dirty_buffer(bh_slice);
+		brelse(bh_slice);
+
+		// Libère le bloc
+		put_bloc(sb_info, bno);
+	} else {
+		// Remet le bloc en disque
+		mark_buffer_dirty(bh_slice);
+		sync_dirty_buffer(bh_slice);
+		brelse(bh_slice);
 	}
-	
-	// Remet le bloc en disque
-	mark_buffer_dirty(bh_slice);
-	sync_dirty_buffer(bh_slice);
-	brelse(bh_slice);
 	return 0;
 
 io_err_brelse:
