@@ -114,6 +114,7 @@ static int sync_sb_info(struct super_block *sb, int wait)
 	disk_sb->nr_bfree_blocks = sbi->nr_bfree_blocks;
 	disk_sb->nr_free_inodes = sbi->nr_free_inodes;
 	disk_sb->nr_free_blocks = sbi->nr_free_blocks;
+	disk_sb->s_free_sliced_blocks = sbi->s_free_sliced_blocks;
 
 	mark_buffer_dirty(bh);
 	if (wait)
@@ -273,6 +274,7 @@ int ouichefs_fill_super(struct super_block *sb, void *data, int silent)
 	sbi->nr_bfree_blocks = csb->nr_bfree_blocks;
 	sbi->nr_free_inodes = csb->nr_free_inodes;
 	sbi->nr_free_blocks = csb->nr_free_blocks;
+	sbi->s_free_sliced_blocks = csb->s_free_sliced_blocks;
 	sb->s_fs_info = sbi;
 
 	brelse(bh);

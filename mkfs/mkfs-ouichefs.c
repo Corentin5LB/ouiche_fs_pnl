@@ -18,6 +18,8 @@
 #define OUICHEFS_FILENAME_LEN 28
 #define OUICHEFS_MAX_SUBFILES 128
 
+typedef uint64_t sector_t;
+
 struct ouichefs_inode {
 	mode_t i_mode; /* File mode */
 	uint32_t i_uid; /* Owner id */
@@ -49,8 +51,10 @@ struct ouichefs_superblock {
 
 	uint32_t nr_free_inodes; /* Number of free inodes */
 	uint32_t nr_free_blocks; /* Number of free blocks */
+	
+	sector_t s_free_sliced_blocks; /* In-memory next partialy filled block */
 
-	char padding[4064]; /* Padding to match block size */
+	char padding[4064 - sizeof(sector_t)]; /* Padding to match block size */
 };
 
 struct ouichefs_file_index_block {
@@ -113,6 +117,7 @@ static struct ouichefs_superblock *write_superblock(int fd, struct stat *fstats)
 	sb->nr_bfree_blocks = htole32(nr_bfree_blocks);
 	sb->nr_free_inodes = htole32(nr_inodes - 1);
 	sb->nr_free_blocks = htole32(nr_data_blocks - 1);
+	sb->s_free_sliced_blocks = 0;
 
 	ret = write(fd, sb, sizeof(struct ouichefs_superblock));
 	if (ret != sizeof(struct ouichefs_superblock)) {
