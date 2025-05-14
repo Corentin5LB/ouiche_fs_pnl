@@ -232,124 +232,124 @@ ssize_t ouichefs_file_read(struct file *file, char __user *buf, size_t count, lo
 {	
 	// On demande directement du disque
 	size_t retval = 0;
+	int err = 0;
         
 	struct inode *inode = file->f_inode;
 
-	pr_info("file size : %lld\n", inode->i_size);
+	pr_debug("file size : %lld\n", inode->i_size);
 
 	while(retval < count && *pos < inode->i_size) {
-		//struct buffer_head bh_block, *bh_data;
-		/* struct buffer_head bh_block = {0,}; */
 		struct buffer_head bh_block = {0, }, *bh_data;
-		/* struct buffer_head *bh_block = alloc_buffer_head(GFP_KERNEL); */
-		/* if (IS_ERR(bh_block)) { */
-		/* 	// gestion d'erreur TODO */
-		/* 	return retval; // ERROR */
-		/* } */
-		
-		sector_t file_block_id = *pos / OUICHEFS_BLOCK_SIZE;
-		if (ouichefs_file_get_block(inode, file_block_id, &bh_block/* bh_block */, 0)) {
-			// gestion d'erreur TODO
-			return retval; // ERROR
+		size_t start, nb_bytes;
+		sector_t file_block_id;
+
+		// Recherche du bloc à lire
+	        file_block_id = *pos / OUICHEFS_BLOCK_SIZE;
+	        err = ouichefs_file_get_block(inode, file_block_id, &bh_block, 0);
+		if (err != 0) {
+			return err;
 		}
 
-
-		pr_info("b_id : %llu, b_no : %llu\n", file_block_id, bh_block.b_blocknr/* bh_block->b_blocknr */);
+		// Charge le bloc depuis le disque
+		pr_debug("b_id : %llu, b_no : %llu\n", file_block_id, bh_block.b_blocknr);
 		bh_data = sb_bread(inode->i_sb, bh_block.b_blocknr);
-		pr_info("data : %p\n", (char *)bh_data->b_data);
-		//bh_data = sb_getblk(inode->i_sb, bh_block.b_blocknr);
-		
 	        if (!bh_data || IS_ERR(bh_data)) {
 			// gestion d'erreur TODO
-			pr_info("erreur lecture block numéro %llu\n", bh_block.b_blocknr);
-			return 0; // ERROR
+			pr_err("erreur lecture block numéro %llu\n", bh_block.b_blocknr);
+		        return -EIO;
 		}
+		pr_debug("buffer size : %ld\n", bh_data->b_size);
 
-		/* for (int i = 0; i < OUICHEFS_BLOCK_SIZE; i++) { */
-		/* 	pr_info("%x", (char)bh_data->b_data[i]); */
-		/* } */
-		pr_info("buffer size : %ld\n", bh_data->b_size);
-		//pr_info("data string : %s\n", (char *)bh_data->b_data);
+		// copie vers l'utilisateur
+	        start = *pos % OUICHEFS_BLOCK_SIZE;
+		nb_bytes = min((size_t) (inode->i_size - *pos),
+			       (size_t) min((OUICHEFS_BLOCK_SIZE - start),
+					    (count - retval)));
+	        err = copy_to_user(&buf[retval],
+				   &(bh_data->b_data[start]),
+				   nb_bytes);
+		pr_debug("start : %lu, count : %lu, nb_bytes : %lu"
+			 ", err : %d, retval : %lu\n",
+			 start, count, nb_bytes, err, retval);
 
-		// copier vers l'utilisateur
-		size_t start = *pos % OUICHEFS_BLOCK_SIZE;
-		size_t nb_bytes = min((size_t) (inode->i_size - *pos),
-				      (size_t) min((OUICHEFS_BLOCK_SIZE - start),
-						   (count - retval)));
-		size_t ret = copy_to_user(&buf[retval],
-					  &(bh_data->b_data[start])/* bh_block->b_data */,
-					  nb_bytes);
-		pr_info("start : %lu, count : %lu, nb_bytes : %lu, ret : %lu, retval : %lu last_byte : %d, user last byte : %d\n",
-			start, count, nb_bytes, ret, retval, ((char*)bh_data->b_data)[nb_bytes], buf[retval+nb_bytes-1]);
-		if (ret != 0){
-			brelse(bh_data);
-			// gestion d'erreur TODO
-			return ret;
-		}
-		retval += nb_bytes;
-
-		// libérer le block lu
+		// Libère le bloc lu
 		brelse(bh_data);
-		
-		// déplacer le curseur
+
+		// Cas d'erreur
+		if (err) {
+			return -ENOMEM;
+		}
+
+		// Augmenter le nombre d'octets lu et la position dans le fichier
+		retval += nb_bytes;
 		*pos += nb_bytes;
 		
 	}
-	pr_info("total read %lu\n", retval);
+	pr_debug("total read %lu\n", retval);
 	return retval;
 }
 
 ssize_t ouichefs_file_write(struct file *file, const char __user *buf, size_t count, loff_t *pos)
 {
-
-	
-	// pas obligé de copier tous les bytes de l'appli
+	// Écriture sur le disque directement
 	size_t retval = 0;
-
-	// Cas demande 0 octets
-	if (count == 0)
-		return 0;
-
+	int err = 0;
 	
 	struct inode *inode = file->f_inode;
 
 	while (retval < count) {
 		struct buffer_head bh_block = {0, }, *bh_data;
-		sector_t file_block_id = *pos / OUICHEFS_BLOCK_SIZE;
-		if (ouichefs_file_get_block(inode, file_block_id, &bh_block, 1)) {
-			// gestion d'erreur TODO
-			return retval; // ERROR
-		}
-		pr_info("b_id : %llu, b_no : %llu\n", file_block_id, bh_block.b_blocknr);
+		size_t start, nb_bytes;
+		sector_t file_block_id;
 
+		// Recherche du bloc à écrire
+		file_block_id = *pos / OUICHEFS_BLOCK_SIZE;
+	        err = ouichefs_file_get_block(inode, file_block_id, &bh_block, 1);
+		if (err != 0) {
+			return err;
+		}
+
+		// Charge le bloc depuis le disque
+		pr_debug("b_id : %llu, b_no : %llu\n", file_block_id, bh_block.b_blocknr);
 		bh_data = sb_bread(inode->i_sb, bh_block.b_blocknr);
 		if (!bh_data || IS_ERR(bh_data)) {
 			// gestion d'erreur TODO
-			pr_info("erreur lecture block numéro %llu\n", bh_block.b_blocknr);
-			return 0; // ERROR
+			pr_err("erreur lecture block numéro %llu\n", bh_block.b_blocknr);
+			return -EIO;
 		}
+		pr_debug("buffer size : %ld\n", bh_data->b_size);
 
-		size_t start = *pos % OUICHEFS_BLOCK_SIZE;
-		size_t nb_bytes = min((bh_data->b_size - start),
-				      (count - retval));
-		size_t ret = copy_from_user(&(((char *) bh_data->b_data)[start]),
-					    &(buf[retval]), nb_bytes);
+		// copie depuis l'utilisateur
+	        start = *pos % OUICHEFS_BLOCK_SIZE;
+		nb_bytes = min((bh_data->b_size - start),
+			       (count - retval));
+		err = copy_from_user(&(((char *) bh_data->b_data)[start]),
+				     &(buf[retval]), nb_bytes);
+		pr_debug("start : %lu, count : %lu, nb_bytes : %lu"
+			 ", err : %d, retval : %lu\n",
+			 start, count, nb_bytes, err, retval);
 
-		if (ret != 0) {
+		// Cas d'erreur de copie
+		if (err) {
 			brelse(bh_data);
-			// gestion d'erreur TODO
-			return ret;
+			return -ENOMEM;
 		}
 
-		retval += nb_bytes;
-		*pos += nb_bytes;
-
+		// Écrit le bloc sur le disque et libère
 		mark_buffer_dirty(bh_data);
 		sync_dirty_buffer(bh_data);
 		brelse(bh_data);
+
+		// Augmenter le nombre d'octets écrit et la position dans le fichier
+		retval += nb_bytes;
+		*pos += nb_bytes;
+
 	}
+	
+	// MAJ de la taille du fichier
 	inode->i_size = max(inode->i_size, *pos);
-	pr_info("total write %lu\n", retval);
+	
+	pr_debug("total write %lu\n", retval);
 	return retval;
 }
 
