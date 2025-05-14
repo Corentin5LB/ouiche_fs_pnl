@@ -1,3 +1,7 @@
+#include <linux/fs.h>
+#include <linux/kobject.h>
+#include <linux/list.h>
+
 /* sysfs interface for the ouich_fs virtual file system
 * each mounted partition got read-only attributes in
 * the sub-directory "/sys/ouichefs/<partition>" */
