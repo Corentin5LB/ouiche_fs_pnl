@@ -116,7 +116,7 @@ extern const struct address_space_operations ouichefs_aops;
 
 
 struct ouichefs_file_metadata {
-	unint32_t sl_magic; /* Nombre magic, cas de corruption */
+	uint32_t sl_magic; /* Nombre magic, cas de corruption */
 	
 	uint32_t sl_bitmap; /* Champs de bits d'utilisation des slice */
 	uint32_t sl_nr_free_slice; /* Nombre de slice libre */
