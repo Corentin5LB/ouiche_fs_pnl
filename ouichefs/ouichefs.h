@@ -116,14 +116,17 @@ extern const struct address_space_operations ouichefs_aops;
 #define SLICE_MAGIC 0xDEADBEEF
 
 
+/* Structure representing the metadatas of a sliced block
+ * located in the first slice of the block */
 struct ouichefs_file_metadata {
 	uint32_t sl_magic; /* Nombre magic, cas de corruption */
 	
 	uint32_t sl_bitmap; /* Champs de bits d'utilisation des slice */
-	uint32_t sl_nr_free_slice; /* Nombre de slice libre */
-	// Liste double chaînée.
-	sector_t sl_next_block; /* Prochain bloc de slice */
-	uint32_t sl_prev_block; /* Précedent bloc de slice */
+	uint32_t sl_nr_free_slice; /* Number of free slices on this block */
+
+	/* Doubly linked-list of all the sliced blocks */
+	sector_t sl_next_block; /* Next sliced block */
+	uint32_t sl_prev_block; /* Previous sliced block */
 };
 
 #define METADATA(buffer_head) \
