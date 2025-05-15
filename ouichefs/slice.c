@@ -12,11 +12,49 @@
 #include "ouichefs.h"
 #include "bitmap.h"
 
-#define SLICE_BLOCK_MASK 0x07FFFFFF
-#define SLICE_SLICE_MASK 0xF8000000
+/* */
+int ouichefs_file_get_slice(struct inode *inode, uint32_t slice_id, slice_t *slice_result, int create)
+{
+	struct super_block *sb = inode->i_sb;
+	struct ouichefs_inode_info *i_info = OUICHEFS_INODE(inode);
+	struct ouichefs_file_index_block *index;
+	struct buffer_head *bh_index;
+	int ret = 0;
+	slice_t slice;
+
+	// Si le numéro de slice dépasse le nombre de slice disponible
+	if (slice_id >= OUICHEFS_BLOCK_SIZE >> 2)
+		return -EFBIG;
+
+	// Lecture du bloc d'index
+	bh_index = sb_bread(sb, i_info->index_block);
+	if (!bh_index)
+		return -EIO;
+	index = (struct ouichefs_file_index_block *)bh_index->b_data;
+
+	// Test si le bloc est déjà alloué
+	if (index->blocks[slice_id] == 0) {
+		if (!create) {
+			ret = 0;
+			slice_result = 0;
+		}
+		// Alloue la slice
+		ret = ouichefs_alloc_slice(sb, &slice);
+		if (ret)
+			goto brelse_index;
+		index->blocks[slice_id] = slice;
+	}
+	// Rend le résultat
+	*slice_result = index->blocks[slice_id];
+
+brelse_index:
+	brelse(bh_index);
+	
+	return ret;
+}
 
 
-int alloc_slice(struct super_block *sb, uint32_t *allocated) {
+int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated) {
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
 	struct buffer_head *bh_slice;
 	struct ouichefs_file_metadata *f_meta;
@@ -62,7 +100,7 @@ int alloc_slice(struct super_block *sb, uint32_t *allocated) {
 			// Détruit la liste et redemande.
 			// Ceci est causé par une corruption du disque. Irréversible.
 			sb_info->s_free_sliced_blocks = 0;
-			return alloc_slice(sb, allocated);
+			return ouichefs_alloc_slice(sb, allocated);
 		}
 	}
 	
@@ -80,14 +118,14 @@ int alloc_slice(struct super_block *sb, uint32_t *allocated) {
 		mark_buffer_dirty(bh_slice);
 		sync_dirty_buffer(bh_slice);
 		brelse(bh_slice);
-		return alloc_slice(sb, allocated);
+		return ouichefs_alloc_slice(sb, allocated);
 	}
 
 	// Récupère une slice
 	slice_nr = find_first_bit((unsigned long *)&(f_meta->sl_bitmap), 32);
 
 	// Rend les information de la slice (numéro de bloc + numéro de slice)
-	*allocated = (bno & SLICE_BLOCK_MASK) | (((slice_nr + 1) && 0x1F) << 27);
+	*allocated = ouichefs_to_slice(bno, slice_nr);
 	
 
 	pr_info("alloue : %d [%ld : %d]\n", *allocated, slice_nr, bno);
@@ -109,15 +147,15 @@ int alloc_slice(struct super_block *sb, uint32_t *allocated) {
 }
 
 /* NOTE : Toute erreur de possible corruption est considéré comme une erreur d'IO */
-int free_slice(struct super_block *sb, uint32_t slice)
+int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 {
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
 	struct buffer_head *bh_slice;
 	struct ouichefs_file_metadata *f_meta;
 
 	// Calcul du numéro de bloc et du numéro du slice
-	int bno = slice & SLICE_BLOCK_MASK;
-	int slice_nr = ((slice & SLICE_SLICE_MASK) >> 25) - 1;
+	int bno = ouichefs_slice_bno(slice);
+	int slice_nr = ouichefs_slice_sno(slice);
 
 	// Récupère le bloc du disque
         bh_slice = sb_bread(sb, bno);
@@ -220,7 +258,7 @@ io_err:
 }
 
 
-int small_file_to_large(struct inode *inode)
+int ouichefs_small_file_to_large(struct inode *inode)
 {
 	struct super_block *sb = inode->i_sb;
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
@@ -269,8 +307,8 @@ int small_file_to_large(struct inode *inode)
 		// Copie des slices dans un bloc
 		for (i = 0; i < NB_SLICE && index->blocks[i + (pos * (NB_SLICE))] != 0; i++) {
 			// Récupère le slice
-			bno_slice = index->blocks[i + (pos * (NB_SLICE))] && SLICE_BLOCK_MASK;
-			slice_no = (index->blocks[i + (pos * (NB_SLICE))] && SLICE_SLICE_MASK) >> 27;
+			bno_slice = ouichefs_slice_bno(index->blocks[i + (pos * (NB_SLICE))]);
+			slice_no = ouichefs_slice_sno(index->blocks[i + (pos * (NB_SLICE))]);
 			bh_slice = sb_bread(sb, bno_slice);
 			if (!bh_slice) {
 				pr_err("IO erreur : slice\n");
@@ -298,7 +336,7 @@ int small_file_to_large(struct inode *inode)
 	// CRITIQUE point de non retour!
 	for (i = 0; i < (OUICHEFS_BLOCK_SIZE >> 2) && index->blocks[i] != 0; i++) {
 		// On ignore l'échec de libération
-	        ret = free_slice(sb, index->blocks[i]);
+	        ret = ouichefs_free_slice(sb, index->blocks[i]);
 		if (ret)
 			pr_err("Erreur de libération du slice %d\n", i);
 	}
