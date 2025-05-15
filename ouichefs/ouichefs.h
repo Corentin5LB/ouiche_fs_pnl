@@ -128,7 +128,34 @@ struct ouichefs_file_metadata {
 
 #define METADATA(buffer_head) \
 	((struct ouichefs_file_metadata *) (buffer_head)->b_data)
-	
 
+/* slice handler */
+typedef uint32_t slice_t;
+
+#define SLICE_BLOCK_MASK 0x07FFFFFF
+#define SLICE_SLICE_MASK 0x1F
+#define SLICE_SLICE_SHIFT 27
+
+static inline slice_t ouichefs_to_slice(uint32_t bno, uint32_t sno)
+{
+	return (bno & SLICE_BLOCK_MASK) | ((sno << SLICE_SLICE_SHIFT) & SLICE_SLICE_MASK);
+}
+
+static inline uint32_t ouichefs_slice_bno(slice_t slice)
+{
+	return slice & SLICE_BLOCK_MASK;
+}
+
+static inline uint32_t ouichefs_slice_sno(slice_t slice)
+{
+	return (slice >> SLICE_SLICE_SHIFT) & SLICE_SLICE_MASK;
+}
+
+/* slice functions */
+int ouichefs_file_get_slice(struct inode *inode, uint32_t slice_id, slice_t *slice_result, int create);
+int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated);
+int ouichefs_free_slice(struct super_block *sb, slice_t slice);
+int ouichefs_small_file_to_large(struct inode *inode);
+int ouichefs_large_file_to_small(struct inode *inode);
 
 #endif /* _OUICHEFS_H */
