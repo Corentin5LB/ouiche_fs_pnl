@@ -33,50 +33,63 @@ static inline struct kobj_cache *get_cache_from_sb(struct super_block *sb)
 
 
 /* TODO : everything that just got a snprintf with a human readable string */
-static ssize_t free_blocks_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
+static ssize_t free_blocks_show(struct kobject *partition,
+				struct kobj_attribute *attr, char *buf)
 {
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(get_sb_from_kobj(partition));
 	return snprintf(buf, 16, "%u\n", sb_info->nr_free_blocks);
 }
 
-static ssize_t use_blocks_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
+static ssize_t use_blocks_show(struct kobject *partition,
+			       struct kobj_attribute *attr, char *buf)
 {
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(get_sb_from_kobj(partition));
-	return snprintf(buf, 16, "%u\n", sb_info->nr_blocks - sb_info->nr_free_blocks);
+	return snprintf(buf, 16, "%u\n", sb_info->nr_blocks -
+					 sb_info->nr_free_blocks);
 }
 
-static ssize_t sliced_blocks_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
+static ssize_t sliced_blocks_show(struct kobject *partition,
+				  struct kobj_attribute *attr, char *buf)
 {
 	return snprintf(buf, 32,"SLICED_BLOCKS_SHOW");
 }
 
-static ssize_t total_free_slices_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
+static ssize_t total_free_slices_show(struct kobject *partition,
+				      struct kobj_attribute *attr, char *buf)
 {
+	/* sl_nr_free_slice */
 	return snprintf(buf, 32,"TOTAL_FREE_SLICES_SHOW");
 }
 
-static ssize_t files_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
+static ssize_t files_show(struct kobject *partition,
+			  struct kobj_attribute *attr, char *buf)
 {
 	return snprintf(buf, 32,"FILES_SHOW");
 }
 
-static ssize_t small_files_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
+static ssize_t small_files_show(struct kobject *partition,
+				struct kobj_attribute *attr, char *buf)
 {
+	/* sum for each sliced block : 31 - sl_nr_free_slices */
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(get_sb_from_kobj(partition));
+
 	return snprintf(buf, 16, "%u\n", sb_info->nr_inodes);
 }
 
-static ssize_t total_data_size_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
+static ssize_t total_data_size_show(struct kobject *partition,
+				    struct kobj_attribute *attr, char *buf)
 {
 	return snprintf(buf, 32,"TOTAL_DATA_SIZE_SHOW");
 }
 
-static ssize_t total_used_size_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
+static ssize_t total_used_size_show(struct kobject *partition,
+				    struct kobj_attribute *attr, char *buf)
 {
 	return snprintf(buf, 32,"TOTAL_USED_SIZE_SHOW");
 }
 
-static ssize_t efficiency_show(struct kobject *partition, struct kobj_attribute *attr, char *buf)
+static ssize_t efficiency_show(struct kobject *partition,
+			       struct kobj_attribute *attr, char *buf)
 {
 	return snprintf(buf, 32,"EFFICIENCY");
 	// correspond a total_used*100 / total_data_size
@@ -92,11 +105,14 @@ static struct kobj_attribute
 	free_blocks = __ATTR(free_blocks,0400,free_blocks_show,NULL),
 	use_blocks = __ATTR(use_blocks,0400,use_blocks_show,NULL),
 	sliced_blocks = __ATTR(sliced_blocks,0400,sliced_blocks_show,NULL),
-	total_free_slices = __ATTR(total_free_slices,0400,total_free_slices_show,NULL),
+	total_free_slices = __ATTR(total_free_slices,0400,
+				   total_free_slices_show,NULL),
 	files = __ATTR(files,0400,files_show,NULL),
 	small_files = __ATTR(small_files,0400,small_files_show,NULL),
-	total_data_size = __ATTR(total_data_size,0400,total_data_size_show,NULL),
-	total_used_size = __ATTR(total_used_size,0400,total_used_size_show,NULL),
+	total_data_size = __ATTR(total_data_size,0400,
+				 total_data_size_show,NULL),
+	total_used_size = __ATTR(total_used_size,0400,
+				 total_used_size_show,NULL),
 	efficiency = __ATTR(efficiency,0400,efficiency_show,NULL);
 
 static struct attribute *attrs[] = {
@@ -116,7 +132,8 @@ static struct attribute_group attr_grp = { .attrs = attrs, };
 
 /* Create a new kobject in /sys/ouichefs/ linked to the partition
  * represented by the superblock sb */
-struct kobj_cache *mk_partition_kobj(struct super_block *sb, const char *dev_name)
+struct kobj_cache *mk_partition_kobj(struct super_block *sb,
+				     const char *dev_name)
 {
 	/* Creation of the cache object */
 	struct kobj_cache *kobj_cache_entry = kmalloc(sizeof(struct kobj_cache),GFP_KERNEL);
