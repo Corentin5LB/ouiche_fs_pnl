@@ -218,3 +218,106 @@ io_err_brelse:
 io_err:
 	return -EIO;
 }
+
+
+int small_file_to_large(struct inode *inode)
+{
+	struct super_block *sb = inode->i_sb;
+	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
+	struct ouichefs_inode_info *i_info = OUICHEFS_INODE(inode);
+	struct buffer_head *bh_slice, *bh_block, *bh_index;
+	int ret = 0, bno_slice, bno_block, slice_no;
+	struct ouichefs_file_index_block *new_index, *index;
+	int pos, i;
+	
+
+	if (inode->i_size < (OUICHEFS_BLOCK_SIZE + (OUICHEFS_BLOCK_SIZE >> 1))) {
+		pr_info("Tentative de changer un petit fichier en grand alors qu'il est petit.\n");
+		return 0;
+	}
+
+	new_index = kmalloc(sizeof(struct ouichefs_file_index_block), GFP_KERNEL);
+	// Initie le nouvelle index à 0
+	memset32(&(new_index->blocks[0]), 0, (OUICHEFS_BLOCK_SIZE >> 2));
+
+	// Récupérer l'index du fichier
+	bh_index = sb_bread(sb, i_info->index_block);
+	if (!bh_index) {
+		pr_err("IO erreur : bloc d'index\n");
+		ret = -EIO;
+		goto end;
+	}
+	index = (struct ouichefs_file_index_block *)bh_index->b_data;
+
+	for (pos = 0; index->blocks[pos * (NB_SLICE)] != 0; pos++) {
+		// Récupérer un nouveau bloc
+		bno_block = get_free_block(sb_info);
+		if (!bno_block) {
+			pr_err("Pas de bloc libre\n");
+			ret = -ENOSPC;
+			goto reset_state;
+		}
+		bh_block = sb_bread(sb, bno_block);
+		if (!bh_block) {
+			pr_err("IO erreur : nouveau bloc\n");
+			put_block(sb_info, bno_block);
+			ret = -EIO;
+			goto reset_state;
+		}
+
+		new_index->blocks[pos] = bno_block;
+		// Copie des slices dans un bloc
+		for (i = 0; i < NB_SLICE && index->blocks[i + (pos * (NB_SLICE))] != 0; i++) {
+			// Récupère le slice
+			bno_slice = index->blocks[i + (pos * (NB_SLICE))] && SLICE_BLOCK_MASK;
+			slice_no = (index->blocks[i + (pos * (NB_SLICE))] && SLICE_SLICE_MASK) >> 27;
+			bh_slice = sb_bread(sb, bno_slice);
+			if (!bh_slice) {
+				pr_err("IO erreur : slice\n");
+				ret = -EIO;
+				goto brelse_bloc;
+			}
+			// Copie le slice
+			memcpy(&(bh_block->b_data[i*SLICE_SIZE]), &(bh_slice->b_data[slice_no]), SLICE_SIZE);
+			// Remettre le slice
+			brelse(bh_slice);
+		}
+		// MAJ du nouveau bloc
+		mark_buffer_dirty(bh_block);
+		sync_dirty_buffer(bh_block);
+		brelse(bh_block);
+		continue;
+		
+		// Cas d'erreur, annuler la conversion
+	brelse_bloc:
+		brelse(bh_block);
+		goto reset_state;
+	}
+	
+	// Libère les slices
+	// CRITIQUE point de non retour!
+	for (i = 0; i < (OUICHEFS_BLOCK_SIZE >> 2) && index->blocks[i] != 0; i++) {
+		// On ignore l'échec de libération
+	        ret = free_slice(sb, index->blocks[i]);
+		if (ret)
+			pr_err("Erreur de libération du slice %d\n", i);
+	}
+	
+	// enregistre le nouvelle index 
+	memcpy(&(index->blocks[0]), &(new_index->blocks[0]), (OUICHEFS_BLOCK_SIZE >> 2));
+
+	mark_buffer_dirty(bh_index);
+	sync_dirty_buffer(bh_index);
+	brelse(bh_block);
+	kfree(new_index);
+	return 0;
+	
+reset_state:
+	for (i = 0; i < (OUICHEFS_BLOCK_SIZE >> 2) && new_index->blocks[i] != 0; i++) {
+		put_block(sb_info, new_index->blocks[i]);
+	}
+	brelse(bh_index);
+end:
+	kfree(new_index);
+	return ret;
+}
