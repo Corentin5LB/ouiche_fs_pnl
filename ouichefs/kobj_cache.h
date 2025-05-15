@@ -19,5 +19,5 @@ struct kobj_cache {
 
 struct kobj_cache *mk_partition_kobj(struct super_block *sb,
 				     const char *dev_name);
-void rm_partition_cache(struct super_block *sb);
-void clean_cache(void);
+void rm_partition_kobj(struct super_block *sb);
+void rm_cache(void);

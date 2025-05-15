@@ -44,7 +44,7 @@ struct dentry *ouichefs_mount(struct file_system_type *fs_type, int flags,
  */
 void ouichefs_kill_sb(struct super_block *sb)
 {
-	rm_partition_cache(sb);
+	rm_partition_kobj(sb);
 	kill_block_super(sb);
 
 	pr_info("unmounted disk\n");
@@ -103,7 +103,7 @@ static void __exit ouichefs_exit(void)
 
 	ouichefs_destroy_inode_cache();
 
-	clean_cache();
+	rm_cache();
 	kobject_put(ouichefs_kobj);
 
 	pr_info("module unloaded\n");

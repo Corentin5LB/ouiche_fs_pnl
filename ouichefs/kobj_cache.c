@@ -131,7 +131,7 @@ static struct attribute_group attr_grp = { .attrs = attrs, };
 
 
 /* Create a new kobject in /sys/ouichefs/ linked to the partition
- * represented by the superblock sb */
+ * represented by the superblock sb and stored in the cache */
 struct kobj_cache *mk_partition_kobj(struct super_block *sb,
 				     const char *dev_name)
 {
@@ -174,7 +174,7 @@ err_kmalloc:
 /* Destroy the /sys/ouichefs/<partition> kobject and
  * remove it from the cache 
  * DOES NOT FREE THE SUPERBLOCK */
-void rm_partition_cache(struct super_block *sb)
+void rm_partition_kobj(struct super_block *sb)
 {
 	struct kobj_cache *partition_kobj = get_cache_from_sb(sb);
 	kobject_put(partition_kobj->kobj);
@@ -185,7 +185,7 @@ void rm_partition_cache(struct super_block *sb)
 /* Calls an equivalent of rm_partition_cache on each
  * entry of the cache_list when the ouichefs vfs is
  * unloaded */
-void clean_cache()
+void rm_cache()
 {
 	struct kobj_cache *cursor, *temp;
 	list_for_each_entry_safe (cursor, temp, &kobj_cache_list, cache) {
