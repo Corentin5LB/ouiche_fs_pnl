@@ -111,7 +111,8 @@ extern const struct address_space_operations ouichefs_aops;
 
 /* Modification à partir d'ICI */
 
-#define NB_SLICE OUICHEFS_BLOCK_SIZE >> 7
+#define SLICE_SIZE (1 << 7)
+#define NB_SLICE OUICHEFS_BLOCK_SIZE / SLICE_SIZE
 #define SLICE_MAGIC 0xDEADBEEF
 
 
