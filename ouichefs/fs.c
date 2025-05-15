@@ -77,7 +77,7 @@ static int __init ouichefs_init(void)
 
 	/* Initialization of the cache_list */
 	INIT_LIST_HEAD(&kobj_cache_list);
-	ouichefs_kobj = kobject_create_and_add("ouichefs",kernel_kobj);
+	ouichefs_kobj = kobject_create_and_add("ouichefs",NULL);
 	if (IS_ERR(ouichefs_kobj)) {
 		/* faire la gestion d'erreur */
 		pr_err("kobject_create_and_add() failed\n");
