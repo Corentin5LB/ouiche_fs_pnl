@@ -74,7 +74,7 @@ static ssize_t total_free_slices_show(struct kobject *partition,
 				      struct kobj_attribute *attr, char *buf)
 {
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(get_sb_from_kobj(partition));
-	return snprintf(buf, 16, "%u\n", sb_info->nr_free_slices);
+	return snprintf(buf, 16, "%llu\n", sb_info->nr_free_slices);
 }
 
 static ssize_t files_show(struct kobject *partition,
@@ -93,6 +93,7 @@ static ssize_t small_files_show(struct kobject *partition,
 	return snprintf(buf, 16, "%u\n", count);
 }
 
+//TODO
 static ssize_t total_data_size_show(struct kobject *partition,
 				    struct kobj_attribute *attr, char *buf)
 {
@@ -100,6 +101,7 @@ static ssize_t total_data_size_show(struct kobject *partition,
 	return snprintf(buf, 32,"TOTAL_DATA_SIZE_SHOW");
 }
 
+//TODO
 static ssize_t total_used_size_show(struct kobject *partition,
 				    struct kobj_attribute *attr, char *buf)
 {
@@ -107,6 +109,7 @@ static ssize_t total_used_size_show(struct kobject *partition,
 	return snprintf(buf, 32,"TOTAL_USED_SIZE_SHOW");
 }
 
+//TODO
 static ssize_t efficiency_show(struct kobject *partition,
 			       struct kobj_attribute *attr, char *buf)
 {
