@@ -64,7 +64,6 @@ struct ouichefs_sb_info {
 	uint32_t magic; /* Magic number */
 
 	uint32_t nr_blocks; /* Total number of blocks (incl sb & inodes) */
-	uint32_t nr_sliced_blocks; /* Total number of sliced blocks */
 	uint32_t nr_inodes; /* Total number of inodes */
 
 	uint32_t nr_istore_blocks; /* Number of inode store blocks */
@@ -73,12 +72,14 @@ struct ouichefs_sb_info {
 
 	uint32_t nr_free_inodes; /* Number of free inodes */
 	uint32_t nr_free_blocks; /* Number of free blocks */
-	uint64_t nr_free_slices; /* Number of free slices */
 
 	unsigned long *ifree_bitmap; /* In-memory free inodes bitmap */
 	unsigned long *bfree_bitmap; /* In-memory free blocks bitmap */
 
 	sector_t s_free_sliced_blocks; /* In-memory next partialy filled block */
+
+	uint32_t nr_sliced_blocks; /* Total number of sliced blocks */
+	uint64_t nr_free_slices; /* Number of free slices */
 };
 
 struct ouichefs_file_index_block {

@@ -168,7 +168,7 @@ struct kobj_cache *mk_partition_kobj(struct super_block *sb,
 
 	/* Creation of the /sys/ouichefs/<partition> directory and
 	 * sub_files defined in attr_grp */
-	 kobj_cache_entry->kobj = kobject_create_and_add(dev_name,ouichefs_kobj);
+	kobj_cache_entry->kobj = kobject_create_and_add(dev_name,ouichefs_kobj);
 	if (IS_ERR(kobj_cache_entry->kobj)) {
 		pr_err("kobject_create_and_add() failed\n");
 		goto err_create;
