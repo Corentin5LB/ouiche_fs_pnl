@@ -75,6 +75,7 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated) {
 			return -EIO;
 		
 		sb_info->nr_sliced_blocks++;
+		sb_info->nr_free_slices += 31;
 		/* Instanciate the metadata of the newly sliced block */
 		f_meta = METADATA(bh_slice);
 		f_meta->sl_magic = SLICE_MAGIC;
@@ -122,6 +123,7 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated) {
 	pr_info("alloue : %d [%ld : %d]\n", *allocated, slice_nr, bno);
 
 	/* Update the sliced block metadatas */
+	sb_info->nr_free_slices--;
 	f_meta->sl_nr_free_slice--;
 	f_meta->sl_bitmap &= ~(1 << slice_nr);
 	/* Remove the sliced block from the free_list
@@ -176,20 +178,22 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 	f_meta->sl_bitmap |= (1 << slice_nr);
 	f_meta->sl_nr_free_slice ++;
 
-
+	sb_info->nr_free_slices++;
 	/* Add the sliced block to the list of partially filled blocks */
 	if (f_meta->sl_nr_free_slice == 1) {
 
 		f_meta->sl_prev_block = 0;
-		f_meta->sl_next_block = sb_info->s_free_sliced_blocks;
+		f_meta->sl_next_block = 0;
 
 		if (sb_info->s_free_sliced_blocks != 0) {
 			struct buffer_head *bh_next = sb_bread(sb,
-						      f_meta->sl_next_block);
+						sb_info->s_free_sliced_blocks);
 			if (!bh_next) {
 				pr_err("Aucun bloc précédent trouvé\n");
 				goto io_err;
 			}
+
+			f_meta->sl_next_block = sb_info->s_free_sliced_blocks;
 			struct ouichefs_file_metadata *f_next_meta = METADATA(bh_next);
 			f_next_meta->sl_prev_block = bno;
 			
@@ -197,7 +201,6 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 			sync_dirty_buffer(bh_next);
 			brelse(bh_next);
 		}
-		f_meta->sl_next_block = sb_info->s_free_sliced_blocks;
 		sb_info->s_free_sliced_blocks = bno;
 	}
 
@@ -205,6 +208,7 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 
 	/* "unslice" the block if it contains no small file */
 	if (f_meta->sl_nr_free_slice == 31) {
+		sb_info->nr_free_slices -= 31;
 		sb_info->nr_sliced_blocks--;
 		// Récrit la liste chaînée
 		if (f_meta->sl_prev_block == 0) {
