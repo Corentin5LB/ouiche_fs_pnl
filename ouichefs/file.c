@@ -353,6 +353,40 @@ ssize_t ouichefs_file_write(struct file *file, const char __user *buf, size_t co
 	return retval;
 }
 
+/*
+ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t count, loff_t *pos)
+{
+	ssize_t retval = 0;
+	int err = 0;
+
+	slice_t slice;
+	struct inode *ino = file->f_inode;
+	err = ouichefs_file_get_slice(ino, , &slice, 0);
+	if (err < 0) {
+		//gestion d'erreur
+	}
+
+	// check if count > 128 or offset + count > 128
+
+	return retval;
+}
+*/
+
+/*
+long display_block(struct file *f)
+{
+	struct inode *ino = f->f_inode;
+	slice_t 
+}
+
+long ouichefs_ioctl(struct file *f, unsigned int no, unsigned long arg)
+{
+	switch (no) {
+		case DISPLAY_BLOCK: return (f);
+		default: //gestion erreur
+	}
+}
+*/
 
 const struct file_operations ouichefs_file_ops = {
 	.owner = THIS_MODULE,
@@ -362,5 +396,7 @@ const struct file_operations ouichefs_file_ops = {
 	.write_iter = generic_file_write_iter,
 	.read = ouichefs_file_read,
 	.write = ouichefs_file_write,
+	//.write = ouichefs_slice_write,
+	//.unlock_ioctl = ouichefs_ioctl,
 };
 

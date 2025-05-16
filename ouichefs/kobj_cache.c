@@ -1,9 +1,10 @@
 /* METTRE DES LOCKS POUR ACCES CONCURRENTS */
+#include <linux/buffer_head.h>
 #include <linux/list.h>
 #include <linux/sysfs.h>
 
-#include "ouichefs.h"
 #include "kobj_cache.h"
+#include "ouichefs.h"
 
 
 /* defined as externvar in kobj_cache.h */
@@ -11,6 +12,7 @@ struct kobject *ouichefs_kobj;
 struct list_head kobj_cache_list;
 
 
+/* Returns the superblock linked to the given kobject from the cache */
 static inline struct super_block *get_sb_from_kobj(struct kobject *kobj)
 {
 	struct kobj_cache *cursor;
@@ -21,6 +23,7 @@ static inline struct super_block *get_sb_from_kobj(struct kobject *kobj)
 	return NULL;
 }
 
+/* Returns the cache structure linked to the given superblock from the cache */
 static inline struct kobj_cache *get_cache_from_sb(struct super_block *sb)
 {
 	struct kobj_cache *cursor;
@@ -30,6 +33,19 @@ static inline struct kobj_cache *get_cache_from_sb(struct super_block *sb)
 	}
 	return NULL;
 }
+
+
+/* The following functions are used to show the attributes of the sysfs
+ * interface with :
+ *	free_blocks : number of free blocks
+ *	used_blocks : number of used blocks (sliced or not)
+ *	sliced_blocks : number of partially filled blocks
+ *	total_free_slices : total number of free slices (from sliced blocks)
+ *	files : total number of files
+ *	small_files : total number of files smaller than 128 bytes
+ *	total_data_size : sum of data size in the vfs (in bytes)
+ *	total_used_size : sum of used block size (in bytes)
+ *	efficiency : ratio % between total_data_size and total_used_size */
 
 
 static ssize_t free_blocks_show(struct kobject *partition,
@@ -51,46 +67,44 @@ static ssize_t sliced_blocks_show(struct kobject *partition,
 				  struct kobj_attribute *attr, char *buf)
 {
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(get_sb_from_kobj(partition));
-	sector_t first_sliced_block = sb_info->s_free_sliced_blocks;
-	//sector_t next_sliced_block = first_sliced_block;
-
-	if (first_sliced_block == 0)
-		return snprintf(buf, 2, "0\n");
-
-	uint32_t count = 0;
-	/*
-	struct ouichefs_file_metadata sliced_info;
-	do {
-		count++;
-		// recuperer le contenu du block de numero next_sliced_block 
-		// et mettre la premiere slice dans sliced_info
-		next_sliced_block = sliced_info->sl_next_block;
-	} while (next_sliced_block != first_sliced_block); */
-	
-	return snprintf(buf, 16, "%u\n", count);
+	return snprintf(buf, 16, "%u\n", sb_info->nr_sliced_blocks);
 }
 
 static ssize_t total_free_slices_show(struct kobject *partition,
 				      struct kobj_attribute *attr, char *buf)
 {
-	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(get_sb_from_kobj(partition));
-	sector_t first_sliced_block = sb_info->s_free_sliced_blocks;
-	//sector_t next_sliced_block = first_sliced_block;
+	uint64_t count = 0;
+	struct ouichefs_file_metadata *sliced_info;
+	struct buffer_head *block_info;
 
+	/* Get the first sliced block from superblock */
+	struct super_block *sb = get_sb_from_kobj(partition);
+	sector_t first_sliced_block = ((struct ouichefs_sb_info *)
+				      OUICHEFS_SB(sb))->s_free_sliced_blocks;
+	sector_t next_sliced_block = first_sliced_block;
+
+	/* If there is no sliced block in the vfs */
 	if (first_sliced_block == 0)
-		return snprintf(buf, 2, "0\n");
+		return snprintf(buf, 16, "%llu\n",count);
 
-	uint32_t count = 0;
-	/*
-	struct ouichefs_file_metadata sliced_info;
+	/* Go through the list of free sliced block to count the free slices */
 	do {
+		block_info = sb_bread(sb, next_sliced_block);
+	        if (!block_info || IS_ERR(block_info)) {
+			// gestion d'erreur TODO
+			pr_err("ERROR WHILE READING BLOCK: %llu\n", next_sliced_block);
+		        return -EIO;
+		}
+
+		/* Get the block metadata */
+		sliced_info = METADATA(block_info);
 		count += sliced_info->sl_nr_free_slice;
-		// recuperer le contenu du block de numero next_sliced_block 
-		// et mettre la premiere slice dans sliced_info
 		next_sliced_block = sliced_info->sl_next_block;
-	} while (next_sliced_block != first_sliced_block); */
+
+		brelse(block_info);
+	} while (next_sliced_block != 0);
 	
-	return snprintf(buf, 16, "%u\n", count);
+	return snprintf(buf, 16, "%llu\n", count);
 }
 
 static ssize_t files_show(struct kobject *partition,
@@ -101,27 +115,11 @@ static ssize_t files_show(struct kobject *partition,
 					 sb_info->nr_free_inodes);
 }
 
+//TODO
 static ssize_t small_files_show(struct kobject *partition,
 				struct kobj_attribute *attr, char *buf)
 {
-
-	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(get_sb_from_kobj(partition));
-	sector_t first_sliced_block = sb_info->s_free_sliced_blocks;
-	//sector_t next_sliced_block = first_sliced_block;
-
-	if (first_sliced_block == 0)
-		return snprintf(buf, 2, "0\n");
-
 	uint32_t count = 0;
-	/*
-	struct ouichefs_file_metadata sliced_info;
-	do {
-		count += (31 - sliced_info->sl_nr_free_slice);
-		// recuperer le contenu du block de numero next_sliced_block 
-		// et mettre la premiere slice dans sliced_info
-		next_sliced_block = sliced_info->sl_next_block;
-	} while (next_sliced_block != first_sliced_block); */
-	
 	return snprintf(buf, 16, "%u\n", count);
 }
 
@@ -146,8 +144,6 @@ static ssize_t efficiency_show(struct kobject *partition,
 	return snprintf(buf, 32,"EFFICIENCY");
 	// correspond a total_used*100 / total_data_size
 }
-
-
 
 
 /* __ATTR(name, rights, &read(), NULL) */

@@ -64,6 +64,7 @@ struct ouichefs_sb_info {
 	uint32_t magic; /* Magic number */
 
 	uint32_t nr_blocks; /* Total number of blocks (incl sb & inodes) */
+	uint32_t nr_sliced_blocks; /* Total number of sliced blocks */
 	uint32_t nr_inodes; /* Total number of inodes */
 
 	uint32_t nr_istore_blocks; /* Number of inode store blocks */
