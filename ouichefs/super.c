@@ -108,6 +108,7 @@ static int sync_sb_info(struct super_block *sb, int wait)
 	disk_sb = (struct ouichefs_sb_info *)bh->b_data;
 
 	disk_sb->nr_blocks = sbi->nr_blocks;
+	disk_sb->nr_sliced_blocks = sbi->nr_sliced_blocks;
 	disk_sb->nr_inodes = sbi->nr_inodes;
 	disk_sb->nr_istore_blocks = sbi->nr_istore_blocks;
 	disk_sb->nr_ifree_blocks = sbi->nr_ifree_blocks;
@@ -268,6 +269,7 @@ int ouichefs_fill_super(struct super_block *sb, void *data, int silent)
 		goto release;
 	}
 	sbi->nr_blocks = csb->nr_blocks;
+	sbi->nr_sliced_blocks = csb->nr_sliced_blocks;
 	sbi->nr_inodes = csb->nr_inodes;
 	sbi->nr_istore_blocks = csb->nr_istore_blocks;
 	sbi->nr_ifree_blocks = csb->nr_ifree_blocks;
