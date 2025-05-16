@@ -37,6 +37,7 @@ int ouichefs_file_get_slice(struct inode *inode, uint32_t slice_id, slice_t *sli
 		if (!create) {
 			ret = 0;
 			slice_result = 0;
+			goto brelse_index;
 		}
 		// Alloue la slice
 		ret = ouichefs_alloc_slice(sb, &slice);
@@ -58,63 +59,53 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated) {
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
 	struct buffer_head *bh_slice;
 	struct ouichefs_file_metadata *f_meta;
-	int flag = 0;
 	unsigned long slice_nr = 0;
-
-	// Trouver le block libre
 	uint32_t bno = sb_info->s_free_sliced_blocks;
+
+	/* If there is no free slice, create a new sliced block from
+	 * a regular free block */
 	if (bno == 0) {
-		flag |= 0b01;
 		bno = get_free_block(sb_info);
 		if (!bno)
 			return -ENOSPC;
 		
-		// Lit le bloc du disque
+		/* Get the block from the disk */
 		bh_slice = sb_bread(sb, bno);
-		if (!bh_slice) {
+		if (!bh_slice)
 			return -EIO;
-		}
 		
-		// Récupérer la structure de méta-donnée
+		sb_info->nr_sliced_blocks++;
+		/* Instanciate the metadata of the newly sliced block */
 		f_meta = METADATA(bh_slice);
-		if (flag & 0b01) {
-			f_meta->sl_magic = SLICE_MAGIC;
-			f_meta->sl_bitmap = 0xFFFFFFFF;
-			f_meta->sl_next_block = 0;
-			f_meta->sl_nr_free_slice = 31;
-		}
+		f_meta->sl_magic = SLICE_MAGIC;
+		f_meta->sl_bitmap = 0xFFFFFFFF;
+		f_meta->sl_next_block = 0;
+		f_meta->sl_nr_free_slice = 31;
 	} else {
-		// Lit le bloc du disque
+		/* Get the block from the disk */
 		bh_slice = sb_bread(sb, bno);
-		if (!bh_slice) {
+		if (!bh_slice)
 			return -EIO;
-		}
 		
-		// Récupérer la structure de méta-donnée
 		f_meta = METADATA(bh_slice);
-		
-		// Cas où le bloc ne contient pas de slice
+		/* If the block isn't a sliced block, remove it from the
+		 * free sliced block list and recall the function */
 		if (f_meta->sl_magic != SLICE_MAGIC) {
-			// Libére le bloc
 			brelse(bh_slice);
-			// Détruit la liste et redemande.
 			// Ceci est causé par une corruption du disque. Irréversible.
 			sb_info->s_free_sliced_blocks = 0;
 			return ouichefs_alloc_slice(sb, allocated);
 		}
 	}
 	
-	
-	
-	// Test si la slice est pleine
-	// Ce n'est pas sensé ce passé.
+	/* Tests whether or not the sliced block is already full
+	 * this is not supposed to happen */
 	if (f_meta->sl_nr_free_slice == 0) {
 		pr_err("The slice block is allready full");
-		// MAJ des données de la liste
 		sb_info->s_free_sliced_blocks = f_meta->sl_next_block;
 	        f_meta->sl_next_block = 0;
 		
-		// Synchronise le bloc
+		/* synchronize the block with the disk */
 		mark_buffer_dirty(bh_slice);
 		sync_dirty_buffer(bh_slice);
 		brelse(bh_slice);
@@ -130,46 +121,47 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated) {
 
 	pr_info("alloue : %d [%ld : %d]\n", *allocated, slice_nr, bno);
 
-	// Modifié les méta-données
+	/* Update the sliced block metadatas */
 	f_meta->sl_nr_free_slice--;
 	f_meta->sl_bitmap &= ~(1 << slice_nr);
-	// Test si la slice est pleine
+	/* Remove the sliced block from the free_list
+	 * if there is no slice left */
 	if (f_meta->sl_nr_free_slice == 0) {
-		// MAJ des données de la liste
 		sb_info->s_free_sliced_blocks = f_meta->sl_next_block;
 		f_meta->sl_next_block = 0;
 	}
-	// Synchronise le bloc
+
+	/* synchronize the block with the disk */
 	mark_buffer_dirty(bh_slice);
 	sync_dirty_buffer(bh_slice);
 	brelse(bh_slice);
 	return 0;
 }
 
-/* NOTE : Toute erreur de possible corruption est considéré comme une erreur d'IO */
+/* NOTE : Any corruption error is considered as and IO error */
 int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 {
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
 	struct buffer_head *bh_slice;
 	struct ouichefs_file_metadata *f_meta;
 
-	// Calcul du numéro de bloc et du numéro du slice
+	/* Get the block and slice index no */
 	int bno = ouichefs_slice_bno(slice);
 	int slice_nr = ouichefs_slice_sno(slice);
 
-	// Récupère le bloc du disque
+	/* Get the block from the disk */
         bh_slice = sb_bread(sb, bno);
 	if (!bh_slice)
 		goto io_err;
 	f_meta = METADATA(bh_slice);
 
-	// Test si le bloc contient des slice
+	/* Tests if the block is a sliced block or a regular block */
 	if (f_meta->sl_magic != SLICE_MAGIC) {
 		pr_err("Possible corruption du disque\n");
 		goto io_err_brelse;
 	}
 	
-	// Test si la slice est vide.
+	/* Tests if there is no slice to free */
 	if (f_meta->sl_nr_free_slice == 31) {
 		pr_err("Aucune slice trouvé sur le bloc\n");
 		goto io_err_brelse;
@@ -180,11 +172,40 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 		goto io_err_brelse;
 	}
 
+	/* Free the slice */
 	f_meta->sl_bitmap |= (1 << slice_nr);
 	f_meta->sl_nr_free_slice ++;
 
-	// Libère le bloc
+
+	/* Add the sliced block to the list of partially filled blocks */
+	if (f_meta->sl_nr_free_slice == 1) {
+
+		f_meta->sl_prev_block = 0;
+		f_meta->sl_next_block = sb_info->s_free_sliced_blocks;
+
+		if (sb_info->s_free_sliced_blocks != 0) {
+			struct buffer_head *bh_next = sb_bread(sb,
+						      f_meta->sl_next_block);
+			if (!bh_next) {
+				pr_err("Aucun bloc précédent trouvé\n");
+				goto io_err;
+			}
+			struct ouichefs_file_metadata *f_next_meta = METADATA(bh_next);
+			f_next_meta->sl_prev_block = bno;
+			
+			mark_buffer_dirty(bh_next);
+			sync_dirty_buffer(bh_next);
+			brelse(bh_next);
+		}
+		f_meta->sl_next_block = sb_info->s_free_sliced_blocks;
+		sb_info->s_free_sliced_blocks = bno;
+	}
+
+
+
+	/* "unslice" the block if it contains no small file */
 	if (f_meta->sl_nr_free_slice == 31) {
+		sb_info->nr_sliced_blocks--;
 		// Récrit la liste chaînée
 		if (f_meta->sl_prev_block == 0) {
 			sb_info->s_free_sliced_blocks = f_meta->sl_next_block;
