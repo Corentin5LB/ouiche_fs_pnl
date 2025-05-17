@@ -174,4 +174,6 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice);
 int ouichefs_small_file_to_large(struct inode *inode);
 int ouichefs_large_file_to_small(struct inode *inode);
 
+#define DISPLAY_BLOCK _IO(0x88, 'D')
+
 #endif /* _OUICHEFS_H */
