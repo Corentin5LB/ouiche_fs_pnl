@@ -5,6 +5,7 @@ cd /
 mkdir ouichefs
 mount /dev/sdc /ouichefs
 cd /ouichefs
-touch test_file
-# compilation du fichier de test pour lseek
-./test_lseek
+rm test_file
+echo "Hello World!" > test_file
+echo "Bye!" > test_file
+cat test_file
