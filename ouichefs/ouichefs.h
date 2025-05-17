@@ -36,6 +36,8 @@
  *
  */
 
+typedef uint32_t slice_t;
+
 struct ouichefs_inode {
 	uint32_t i_mode; /* File mode */
 	uint32_t i_uid; /* Owner id */
@@ -70,20 +72,24 @@ struct ouichefs_sb_info {
 	uint32_t nr_ifree_blocks; /* Number of inode free bitmap blocks */
 	uint32_t nr_bfree_blocks; /* Number of block free bitmap blocks */
 
+	uint32_t nr_sliced_blocks; /* Total number of sliced blocks */
+	
 	uint32_t nr_free_inodes; /* Number of free inodes */
 	uint32_t nr_free_blocks; /* Number of free blocks */
+	uint64_t nr_free_slices; /* Number of free slices */
+	
+        uint32_t list_free_sliced_blocks; /* In-memory next partialy filled block */
 
 	unsigned long *ifree_bitmap; /* In-memory free inodes bitmap */
 	unsigned long *bfree_bitmap; /* In-memory free blocks bitmap */
-
-	sector_t s_free_sliced_blocks; /* In-memory next partialy filled block */
-
-	uint32_t nr_sliced_blocks; /* Total number of sliced blocks */
-	uint64_t nr_free_slices; /* Number of free slices */
 };
 
 struct ouichefs_file_index_block {
-	uint32_t blocks[OUICHEFS_BLOCK_SIZE >> 2];
+	uint32_t nr_slice;
+	union {
+		uint32_t blocks[(OUICHEFS_BLOCK_SIZE >> 2) - 1];
+		slice_t  slices[(OUICHEFS_BLOCK_SIZE >> 2) - 1];
+	};
 };
 
 struct ouichefs_dir_block {
@@ -132,11 +138,15 @@ struct ouichefs_file_metadata {
 	uint32_t sl_prev_block; /* Previous sliced block */
 };
 
-#define METADATA(buffer_head) \
+#define BH_INDEX(buffer_head) \
+	((struct ouichefs_file_index_block *) (buffer_head)->b_data)
+#define BH_METADATA(buffer_head) \
 	((struct ouichefs_file_metadata *) (buffer_head)->b_data)
+#define BH_SLICE_DATA(buffer_head, sno)		\
+	&(((char *) (buffer_head)->b_data)[SLICE_SIZE * (sno)])
+
 
 /* slice handler */
-typedef uint32_t slice_t;
 
 #define SLICE_BLOCK_MASK 0x07FFFFFF
 #define SLICE_SLICE_MASK 0x1F
