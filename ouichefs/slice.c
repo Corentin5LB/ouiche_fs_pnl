@@ -30,7 +30,7 @@ int ouichefs_file_get_slice(struct inode *inode, uint32_t slice_id, slice_t *sli
 	bh_index = sb_bread(sb, i_info->index_block);
 	if (!bh_index)
 		return -EIO;
-	index = (struct ouichefs_file_index_block *)bh_index->b_data;
+	index = BH_INDEX(bh_index);
 
 	// Test si le bloc est déjà alloué
 	if (index->blocks[slice_id] == 0) {
@@ -44,6 +44,9 @@ int ouichefs_file_get_slice(struct inode *inode, uint32_t slice_id, slice_t *sli
 		if (ret)
 			goto brelse_index;
 		index->blocks[slice_id] = slice;
+		index->nr_slice++;
+		mark_buffer_dirty(bh_index);
+		sync_dirty_buffer(bh_index);
 	}
 	// Rend le résultat
 	*slice_result = index->blocks[slice_id];
@@ -54,13 +57,113 @@ brelse_index:
 	return ret;
 }
 
+static int add_slice(struct super_block *sb, struct ouichefs_sb_info *sb_info, struct ouichefs_file_metadata *f_meta, int block_no)
+{
+	int bno;
+	struct buffer_head *bh_other;
+	struct ouichefs_file_metadata *other_meta;
+	int ret = 0;
 
-int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated) {
+	/* Add link to first block in the list */
+	bno = sb_info->list_free_sliced_block;
+	if (bno) {
+		/* Fetch block metadata */
+		bh_other = sb_bread(sb, bno);
+		if (!bh_other) {
+			ret = -EIO;
+			goto end;
+		}
+		other_meta = BH_METADATA(bh_other);
+		if (other_meta->sl_magic != SLICE_MAGIC) {
+			brelse(bh_other);
+			ret = -EIO;
+			goto end;
+		}
+		/* Add link */
+		other_meta->sl_prev_block = block_no;
+		/* Synchronize block */
+		mark_buffer_dirty(bh_other);
+		sync_dirty_buffer(bh_other);
+		brelse(bh_other);
+	}
+	/* Link super and new block */
+	f_meta->sl_next_block = bno;
+	f_meta->sl_prev_block = 0; // Not necessary if block is not corrupted
+	sb_info->list_free_sliced_block = block_no;
+end:
+	return ret;
+}
+
+static int release_slice(struct super_block *sb, struct ouichefs_sb_info *sb_info, struct ouichefs_file_metadata *f_meta)
+{
+	int bno;
+	struct buffer_head *bh_other;
+	struct ouichefs_file_metadata *other_meta;
+	int ret = 0;
+
+	/* Remove from previous block in the list */
+	bno = f_meta->sl_prev_block;
+	if (bno) {
+		/* Fetch block metadata */
+		bh_other = sb_bread(sb, bno);
+		if (!bh_other) {
+			ret = -EIO;
+			goto next;
+		}
+		other_meta = BH_METADATA(bh_other);
+		if (other_meta->sl_magic != SLICE_MAGIC) {
+			brelse(bh_other);
+			ret = -EIO;
+			goto next;
+		}
+		/* Remove link */
+		other_meta->sl_next_block = f_meta->sl_next_block;
+		/* Synchronize block */
+		mark_buffer_dirty(bh_other);
+		sync_dirty_buffer(bh_other);
+		brelse(bh_other);
+	} else {
+		/* Remove link */
+		sb_info->list_free_sliced_block = f_meta->sl_next_block;
+	}
+next:
+	/* Remove from next block in the list */
+	bno = f_meta->sl_next_block;
+	if (bno) {
+		/* Fetch block metadata */
+		bh_other = sb_bread(sb, bno);
+		if (!bh_other) {
+			ret = -EIO;
+			goto end;
+		}
+		other_meta = BH_METADATA(bh_other);
+		if (other_meta->sl_magic != SLICE_MAGIC) {
+			brelse(bh_other);
+			ret = -EIO;
+			goto end;
+		}
+		/* Remove link */
+		other_meta->sl_prev_block = f_meta->sl_prev_block;
+		/* Synchronize block */
+		mark_buffer_dirty(bh_other);
+		sync_dirty_buffer(bh_other);
+		brelse(bh_other);
+	}
+end:
+	return ret;
+}
+
+
+
+
+int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated)
+{
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
 	struct buffer_head *bh_slice;
 	struct ouichefs_file_metadata *f_meta;
 	unsigned long slice_nr = 0;
 	uint32_t bno = sb_info->s_free_sliced_blocks;
+	int ret = 0;
 
 	/* If there is no free slice, create a new sliced block from
 	 * a regular free block */
@@ -103,13 +206,19 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated) {
 	 * this is not supposed to happen */
 	if (f_meta->sl_nr_free_slice == 0) {
 		pr_err("The slice block is allready full");
-		sb_info->s_free_sliced_blocks = f_meta->sl_next_block;
-	        f_meta->sl_next_block = 0;
-		
+
+		/* Remove link */
+		ret = release_slice(sb, sb_info, f_meta);
+		if (ret) {
+			brelse(bh_slice);
+			return ret;
+		}
+	        
 		/* synchronize the block with the disk */
 		mark_buffer_dirty(bh_slice);
 		sync_dirty_buffer(bh_slice);
 		brelse(bh_slice);
+
 		return ouichefs_alloc_slice(sb, allocated);
 	}
 
@@ -129,8 +238,15 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated) {
 	/* Remove the sliced block from the free_list
 	 * if there is no slice left */
 	if (f_meta->sl_nr_free_slice == 0) {
-		sb_info->s_free_sliced_blocks = f_meta->sl_next_block;
-		f_meta->sl_next_block = 0;
+	        /* Remove link */
+		ret = release_slice(sb, sb_info, f_meta);
+		if (ret) {
+			brelse(bh_slice);
+			return ret;
+		}
+		release_slice(sb, sb_info, f_meta);
+
+		sb_info->nr_sliced_blocks--;
 	}
 
 	/* synchronize the block with the disk */
@@ -166,6 +282,19 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 	/* Tests if there is no slice to free */
 	if (f_meta->sl_nr_free_slice == 31) {
 		pr_err("Aucune slice trouvé sur le bloc\n");
+
+		/* Remove link */
+	        release_slice(sb, sb_info, f_meta);
+		
+		/* synchronize the block with the disk */
+		memset((char *)f_meta, 0 , OUICHEFS_BLOCK_SIZE);
+		mark_buffer_dirty(bh_slice);
+		sync_dirty_buffer(bh_slice);
+		brelse(bh_slice);
+		
+		/* Free the block */
+		put_block(sb_info, bno);
+		
 		goto io_err_brelse;
 	}
 
@@ -182,26 +311,10 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 	/* Add the sliced block to the list of partially filled blocks */
 	if (f_meta->sl_nr_free_slice == 1) {
 
-		f_meta->sl_prev_block = 0;
-		f_meta->sl_next_block = 0;
-
-		if (sb_info->s_free_sliced_blocks != 0) {
-			struct buffer_head *bh_next = sb_bread(sb,
-						sb_info->s_free_sliced_blocks);
-			if (!bh_next) {
-				pr_err("Aucun bloc précédent trouvé\n");
-				goto io_err;
-			}
-
-			f_meta->sl_next_block = sb_info->s_free_sliced_blocks;
-			struct ouichefs_file_metadata *f_next_meta = METADATA(bh_next);
-			f_next_meta->sl_prev_block = bno;
-			
-			mark_buffer_dirty(bh_next);
-			sync_dirty_buffer(bh_next);
-			brelse(bh_next);
-		}
-		sb_info->s_free_sliced_blocks = bno;
+		/* Add link */
+		int ret = add_slice(sb, sb_info, f_meta, bno);
+		if (ret)
+			goto io_err;
 	}
 
 
@@ -210,63 +323,17 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 	if (f_meta->sl_nr_free_slice == 31) {
 		sb_info->nr_free_slices -= 31;
 		sb_info->nr_sliced_blocks--;
-		// Récrit la liste chaînée
-		if (f_meta->sl_prev_block == 0) {
-			sb_info->s_free_sliced_blocks = f_meta->sl_next_block;
-		} else {
-			// Récupère le bloc de slice précédent du disque
-			struct buffer_head *bh_prev = sb_bread(sb, f_meta->sl_prev_block);
-			if (!bh_prev) {
-				pr_err("Aucun bloc précédent trouvé\n");
-				goto io_err_brelse;
-			}
-			struct ouichefs_file_metadata *f_prev_meta = METADATA(bh_prev);
-			if (f_prev_meta->sl_magic != SLICE_MAGIC || f_prev_meta->sl_next_block != bno) {
-				pr_err("Bloc précédent corrompue\n");
-				brelse(bh_prev);
-				goto io_err_brelse;
-			}
-			
-			// MAJ de la liste chaînée
-			f_prev_meta->sl_next_block = f_meta->sl_next_block;
-			
-			// Remet le bloc en disque
-			mark_buffer_dirty(bh_prev);
-			sync_dirty_buffer(bh_prev);
-			brelse(bh_prev);
 
-		}
-		if (f_meta->sl_next_block != 0) {
-			// Récupère le bloc de slice suivante du disque
-			struct buffer_head *bh_next = sb_bread(sb, f_meta->sl_next_block);
-			if (!bh_next) {
-				pr_err("Aucun bloc suivant trouvé\n");
-				goto io_err_brelse;
-			}
-			struct ouichefs_file_metadata *f_next_meta = METADATA(bh_next);
-			if (f_next_meta->sl_magic != SLICE_MAGIC || f_next_meta->sl_prev_block != bno) {
-				pr_err("Bloc précédent corrompue\n");
-				brelse(bh_next);
-				goto io_err_brelse;
-			}
-			
-			// MAJ de la liste chaînée
-			f_next_meta->sl_prev_block = f_meta->sl_prev_block;
-			
-			// Remet le bloc en disque
-			mark_buffer_dirty(bh_next);
-			sync_dirty_buffer(bh_next);
-			brelse(bh_next);
-		}
-		// Sort le bloc de l'état de slice (Peut être supprimé)
-		f_meta->sl_magic = 0;
+		/* Remove link */
+		ret = release_slice(sb, sb_info, f_meta);
 		
-		// Remet le bloc en disque
+	        /* Synchornise block */
+		memset((char *)f_meta, 0 , OUICHEFS_BLOCK_SIZE);
 		mark_buffer_dirty(bh_slice);
 		sync_dirty_buffer(bh_slice);
 		brelse(bh_slice);
 
-		// Libère le bloc
+	        /* Free the block */
 		put_block(sb_info, bno);
 	} else {
 		// Remet le bloc en disque
