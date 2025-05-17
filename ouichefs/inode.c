@@ -357,17 +357,21 @@ static int ouichefs_unlink(struct inode *dir, struct dentry *dentry)
 	bh = sb_bread(sb, bno);
 	if (!bh)
 		goto clean_inode;
-	file_block = (struct ouichefs_file_index_block *)bh->b_data;
+	file_block = BH_INDEX(bh);
 	if (S_ISDIR(inode->i_mode))
 		goto scrub;
-	for (i = 0; i < inode->i_blocks - 1; i++) {
+	/* Ajout */
+	int j = 0;
+	for (i = 0; i < inode->i_blocks - 1 && j < (OUICHEFS_BLOCK_SIZE >> 2) - 1; j++) {
 		char *block;
 
-		if (!file_block->blocks[i])
+		if (!file_block->blocks[j])
 			continue;
 
-		put_block(sbi, file_block->blocks[i]);
-		bh2 = sb_bread(sb, file_block->blocks[i]);
+		i++; // incrémente le compteur de vu de bloc
+		// Réinitialise les blocs
+		put_block(sbi, file_block->blocks[j]);
+		bh2 = sb_bread(sb, file_block->blocks[j]);
 		if (!bh2)
 			continue;
 		block = (char *)bh2->b_data;
@@ -375,7 +379,14 @@ static int ouichefs_unlink(struct inode *dir, struct dentry *dentry)
 		mark_buffer_dirty(bh2);
 		brelse(bh2);
 	}
-
+	// Nettoyer les slices
+	for (i = 0; i < file_block->slice_count && j < (OUICHEFS_BLOCK_SIZE >> 2) - 1; j++) {
+		if (!file_block->slice[j]) // Ne devrais pas arrivé si on a garder le compte
+			continue;
+		i++; // incrémente le compteur de vu de slice
+		ouichefs_free_slice(sb, file_block->slice[j]);
+	}
+	/* FIN Ajout */
 scrub:
 	/* Scrub index block */
 	memset(file_block, 0, OUICHEFS_BLOCK_SIZE);
