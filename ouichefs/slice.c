@@ -65,7 +65,7 @@ static int add_slice(struct super_block *sb, struct ouichefs_sb_info *sb_info, s
 	int ret = 0;
 
 	/* Add link to first block in the list */
-	bno = sb_info->list_free_sliced_block;
+	bno = sb_info->list_free_sliced_blocks;
 	if (bno) {
 		/* Fetch block metadata */
 		bh_other = sb_bread(sb, bno);
@@ -89,7 +89,7 @@ static int add_slice(struct super_block *sb, struct ouichefs_sb_info *sb_info, s
 	/* Link super and new block */
 	f_meta->sl_next_block = bno;
 	f_meta->sl_prev_block = 0; // Not necessary if block is not corrupted
-	sb_info->list_free_sliced_block = block_no;
+	sb_info->list_free_sliced_blocks = block_no;
 end:
 	return ret;
 }
@@ -124,7 +124,7 @@ static int release_slice(struct super_block *sb, struct ouichefs_sb_info *sb_inf
 		brelse(bh_other);
 	} else {
 		/* Remove link */
-		sb_info->list_free_sliced_block = f_meta->sl_next_block;
+		sb_info->list_free_sliced_blocks = f_meta->sl_next_block;
 	}
 next:
 	/* Remove from next block in the list */
@@ -162,7 +162,7 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated)
 	struct buffer_head *bh_slice;
 	struct ouichefs_file_metadata *f_meta;
 	unsigned long slice_nr = 0;
-	uint32_t bno = sb_info->s_free_sliced_blocks;
+	uint32_t bno = sb_info->list_free_sliced_blocks;
 	int ret = 0;
 
 	/* If there is no free slice, create a new sliced block from
@@ -180,7 +180,7 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated)
 		sb_info->nr_sliced_blocks++;
 		sb_info->nr_free_slices += 31;
 		/* Instanciate the metadata of the newly sliced block */
-		f_meta = METADATA(bh_slice);
+		f_meta = BH_METADATA(bh_slice);
 		f_meta->sl_magic = SLICE_MAGIC;
 		f_meta->sl_bitmap = 0xFFFFFFFF;
 		f_meta->sl_next_block = 0;
@@ -191,13 +191,13 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated)
 		if (!bh_slice)
 			return -EIO;
 		
-		f_meta = METADATA(bh_slice);
+		f_meta = BH_METADATA(bh_slice);
 		/* If the block isn't a sliced block, remove it from the
 		 * free sliced block list and recall the function */
 		if (f_meta->sl_magic != SLICE_MAGIC) {
 			brelse(bh_slice);
 			// Ceci est causé par une corruption du disque. Irréversible.
-			sb_info->s_free_sliced_blocks = 0;
+			sb_info->list_free_sliced_blocks = 0;
 			return ouichefs_alloc_slice(sb, allocated);
 		}
 	}
@@ -262,6 +262,7 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
 	struct buffer_head *bh_slice;
 	struct ouichefs_file_metadata *f_meta;
+	int ret;
 
 	/* Get the block and slice index no */
 	int bno = ouichefs_slice_bno(slice);
@@ -271,7 +272,7 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
         bh_slice = sb_bread(sb, bno);
 	if (!bh_slice)
 		goto io_err;
-	f_meta = METADATA(bh_slice);
+	f_meta = BH_METADATA(bh_slice);
 
 	/* Tests if the block is a sliced block or a regular block */
 	if (f_meta->sl_magic != SLICE_MAGIC) {

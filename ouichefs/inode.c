@@ -380,11 +380,11 @@ static int ouichefs_unlink(struct inode *dir, struct dentry *dentry)
 		brelse(bh2);
 	}
 	// Nettoyer les slices
-	for (i = 0; i < file_block->slice_count && j < (OUICHEFS_BLOCK_SIZE >> 2) - 1; j++) {
-		if (!file_block->slice[j]) // Ne devrais pas arrivé si on a garder le compte
+	for (i = 0; i < file_block->nr_slice && j < (OUICHEFS_BLOCK_SIZE >> 2) - 1; j++) {
+		if (!file_block->slices[j]) // Ne devrais pas arrivé si on a garder le compte
 			continue;
 		i++; // incrémente le compteur de vu de slice
-		ouichefs_free_slice(sb, file_block->slice[j]);
+		ouichefs_free_slice(sb, file_block->slices[j]);
 	}
 	/* FIN Ajout */
 scrub:
