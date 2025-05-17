@@ -85,37 +85,97 @@ static ssize_t files_show(struct kobject *partition,
 					 sb_info->nr_free_inodes);
 }
 
-//TODO
 static ssize_t small_files_show(struct kobject *partition,
 				struct kobj_attribute *attr, char *buf)
 {
-	uint32_t count = 0;
+	uint32_t count = 0, shift = 0;
+	struct super_block *sb = get_sb_from_kobj(partition);
+	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
+	struct inode *ino;
+
+	/* Browsing of the bitmap byte by byte */
+	char *pos = (char *) sb_info->ifree_bitmap;
+	for (uint32_t i = 0; i < sb_info->nr_inodes; i++) {
+		/* If the inode is used & the file is smaller
+		 * or equal than 128 byte, increments count */
+		if (*pos >> shift & 0b01) {
+			ino = ouichefs_iget(sb, i);
+			if (ino->i_size < 129)
+				count++;
+		}
+		/* The shift gives the i-th bit of the byte */
+		if (++shift == 8) {
+			shift = 0;
+			pos++;
+		}
+	}
+
 	return snprintf(buf, 16, "%u\n", count);
 }
 
-//TODO
 static ssize_t total_data_size_show(struct kobject *partition,
 				    struct kobj_attribute *attr, char *buf)
 {
-	/* Ici il faut que je recup toutes les struct inode du fs */
-	return snprintf(buf, 32,"TOTAL_DATA_SIZE_SHOW");
+	uint64_t count = 0;
+	uint32_t shift = 0;
+	struct super_block *sb = get_sb_from_kobj(partition);
+	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
+	struct inode *ino;
+
+	/* Browsing of the bitmap byte by byte */
+	char *pos = (char *) sb_info->ifree_bitmap;
+	for (uint32_t i = 0; i < sb_info->nr_inodes; i++) {
+		if (*pos >> shift & 0b01) {
+			ino = ouichefs_iget(sb, i);
+			count += ino->i_size;
+		}
+		/* The shift gives the i-th bit of the byte */
+		if (++shift == 8) {
+			shift = 0;
+			pos++;
+		}
+	}
+
+	return snprintf(buf, 32, "%llu\n", count);
 }
 
-//TODO
 static ssize_t total_used_size_show(struct kobject *partition,
 				    struct kobj_attribute *attr, char *buf)
 {
-	/* Ici il faut que je recup toutes les struct inode du fs */
-	return snprintf(buf, 32,"TOTAL_USED_SIZE_SHOW");
+	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(get_sb_from_kobj(partition));
+	uint64_t used_size = (sb_info->nr_blocks - sb_info->nr_free_blocks) * OUICHEFS_BLOCK_SIZE;
+	used_size += sb_info->nr_free_slices * SLICE_SIZE;
+	return snprintf(buf, 32,"%llu\n",used_size);
 }
 
-//TODO
 static ssize_t efficiency_show(struct kobject *partition,
 			       struct kobj_attribute *attr, char *buf)
 {
-	/* Ici il faut que je recup toutes les struct inode du fs */
-	return snprintf(buf, 32,"EFFICIENCY");
-	// correspond a total_data*100 / total_used
+	uint64_t count = 0;
+	uint32_t shift = 0;
+	struct super_block *sb = get_sb_from_kobj(partition);
+	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
+	struct inode *ino;
+
+	/* Browsing of the bitmap byte by byte */
+	char *pos = (char *) sb_info->ifree_bitmap;
+	for (uint32_t i = 0; i < sb_info->nr_inodes; i++) {
+		if (*pos >> shift & 0b01) {
+			ino = ouichefs_iget(sb, i);
+			count += ino->i_size;
+		}
+		/* The shift gives the i-th bit of the byte */
+		if (++shift == 8) {
+			shift = 0;
+			pos++;
+		}
+	}
+
+	uint64_t used_size = ((sb_info->nr_blocks - sb_info->nr_free_blocks) * OUICHEFS_BLOCK_SIZE)
+			     + (sb_info->nr_free_slices * SLICE_SIZE);
+
+	uint32_t efficiency = (count * 100) / used_size;
+	return snprintf(buf, 32,"%u\n", efficiency);
 }
 
 
