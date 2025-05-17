@@ -39,7 +39,7 @@ struct ouichefs_inode {
 #define OUICHEFS_INODES_PER_BLOCK \
 	(OUICHEFS_BLOCK_SIZE / sizeof(struct ouichefs_inode))
 
-struct ouichefs_superblock {
+struct ouichefs_superblock_info {	
 	uint32_t magic; /* Magic number */
 
 	uint32_t nr_blocks; /* Total number of blocks (incl sb & inodes) */
@@ -56,8 +56,14 @@ struct ouichefs_superblock {
 	uint64_t nr_free_slices; /* Number of free slices */ // Ajout
 	
         uint32_t list_free_sliced_blocks; /* In-memory next partialy filled block */ // Ajout
+};
 
-	char padding[4048]; /* Padding to match block size */
+#define PADDING ((1 << 12) - sizeof(struct ouichefs_superblock_info))
+
+struct ouichefs_superblock {
+	struct ouichefs_superblock_info sb_info;
+	
+	char padding[PADDING]; /* Padding to match block size */
 };
 
 struct ouichefs_file_index_block {
@@ -95,6 +101,7 @@ static struct ouichefs_superblock *write_superblock(int fd, struct stat *fstats)
 	uint32_t nr_inodes = 0, nr_blocks = 0, nr_ifree_blocks = 0;
 	uint32_t nr_bfree_blocks = 0, nr_data_blocks = 0, nr_istore_blocks = 0;
 	uint32_t mod;
+	printf("sizeof sb : %ld, sizeof sb_info : %ld, padding %ld\n", sizeof(struct ouichefs_superblock), sizeof(struct ouichefs_superblock_info), PADDING);
 
 	sb = malloc(sizeof(struct ouichefs_superblock));
 	if (!sb)
@@ -112,18 +119,18 @@ static struct ouichefs_superblock *write_superblock(int fd, struct stat *fstats)
 			 nr_bfree_blocks;
 
 	memset(sb, 0, sizeof(struct ouichefs_superblock));
-	sb->magic = htole32(OUICHEFS_MAGIC);
-	sb->nr_blocks = htole32(nr_blocks);
-	sb->nr_inodes = htole32(nr_inodes);
-	sb->nr_istore_blocks = htole32(nr_istore_blocks);
-	sb->nr_ifree_blocks = htole32(nr_ifree_blocks);
-	sb->nr_bfree_blocks = htole32(nr_bfree_blocks);
-	sb->nr_free_inodes = htole32(nr_inodes - 1);
-	sb->nr_free_blocks = htole32(nr_data_blocks - 1);
+	sb->sb_info.magic = htole32(OUICHEFS_MAGIC);
+	sb->sb_info.nr_blocks = htole32(nr_blocks);
+	sb->sb_info.nr_inodes = htole32(nr_inodes);
+	sb->sb_info.nr_istore_blocks = htole32(nr_istore_blocks);
+	sb->sb_info.nr_ifree_blocks = htole32(nr_ifree_blocks);
+	sb->sb_info.nr_bfree_blocks = htole32(nr_bfree_blocks);
+	sb->sb_info.nr_free_inodes = htole32(nr_inodes - 1);
+	sb->sb_info.nr_free_blocks = htole32(nr_data_blocks - 1);
 	// Ajout
-	sb->nr_sliced_blocks = 0;
-	sb->nr_free_slices = 0;
-	sb->list_free_sliced_blocks = 0;
+	sb->sb_info.nr_sliced_blocks = 0;
+	sb->sb_info.nr_free_slices = 0;
+	sb->sb_info.list_free_sliced_blocks = 0;
 	// FIN Ajout
 
 	ret = write(fd, sb, sizeof(struct ouichefs_superblock));
@@ -140,9 +147,11 @@ static struct ouichefs_superblock *write_superblock(int fd, struct stat *fstats)
 	       "\tnr_bfree_blocks=%u\n"
 	       "\tnr_free_inodes=%u\n"
 	       "\tnr_free_blocks=%u\n",
-	       sizeof(struct ouichefs_superblock), sb->magic, sb->nr_blocks,
-	       sb->nr_inodes, sb->nr_istore_blocks, sb->nr_ifree_blocks,
-	       sb->nr_bfree_blocks, sb->nr_free_inodes, sb->nr_free_blocks);
+	       sizeof(struct ouichefs_superblock), sb->sb_info.magic,
+	       sb->sb_info.nr_blocks, sb->sb_info.nr_inodes,
+	       sb->sb_info.nr_istore_blocks, sb->sb_info.nr_ifree_blocks,
+	       sb->sb_info.nr_bfree_blocks, sb->sb_info.nr_free_inodes,
+	       sb->sb_info.nr_free_blocks);
 
 	return sb;
 }
@@ -163,9 +172,10 @@ static int write_inode_store(int fd, struct ouichefs_superblock *sb)
 
 	/* Root inode (inode 1) */
 	inode = (struct ouichefs_inode *)block + 1;
-	first_data_block = 1 + le32toh(sb->nr_bfree_blocks) +
-			   le32toh(sb->nr_ifree_blocks) +
-			   le32toh(sb->nr_istore_blocks);
+	first_data_block = 1 + le32toh(sb->sb_info.nr_bfree_blocks) +
+			   le32toh(sb->sb_info.nr_ifree_blocks) +
+			   le32toh(sb->sb_info.nr_istore_blocks);
+	printf("First data block : %d\n", first_data_block);
 	inode->i_mode =
 		htole32(S_IFDIR | S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR |
 			S_IWGRP | S_IXUSR | S_IXGRP | S_IXOTH);
@@ -186,7 +196,7 @@ static int write_inode_store(int fd, struct ouichefs_superblock *sb)
 
 	/* Reset inode store blocks to zero */
 	memset(block, 0, OUICHEFS_BLOCK_SIZE);
-	for (i = 1; i < sb->nr_istore_blocks; i++) {
+	for (i = 1; i < sb->sb_info.nr_istore_blocks; i++) {
 		ret = write(fd, block, OUICHEFS_BLOCK_SIZE);
 		if (ret != OUICHEFS_BLOCK_SIZE) {
 			ret = -1;
@@ -229,7 +239,7 @@ static int write_ifree_blocks(int fd, struct ouichefs_superblock *sb)
 
 	/* All ifree blocks except the one containing 2 first inodes */
 	ifree[0] = 0xffffffffffffffff;
-	for (i = 1; i < le32toh(sb->nr_ifree_blocks); i++) {
+	for (i = 1; i < le32toh(sb->sb_info.nr_ifree_blocks); i++) {
 		ret = write(fd, ifree, OUICHEFS_BLOCK_SIZE);
 		if (ret != OUICHEFS_BLOCK_SIZE) {
 			ret = -1;
@@ -252,9 +262,9 @@ static int write_bfree_blocks(int fd, struct ouichefs_superblock *sb)
 	uint32_t i;
 	char *block;
 	uint64_t *bfree, mask, line;
-	uint32_t nr_used = le32toh(sb->nr_istore_blocks) +
-			   le32toh(sb->nr_ifree_blocks) +
-			   le32toh(sb->nr_bfree_blocks) + 2;
+	uint32_t nr_used = le32toh(sb->sb_info.nr_istore_blocks) +
+			   le32toh(sb->sb_info.nr_ifree_blocks) +
+			   le32toh(sb->sb_info.nr_bfree_blocks) + 2;
 
 	block = malloc(OUICHEFS_BLOCK_SIZE);
 	if (!block)
@@ -286,7 +296,7 @@ static int write_bfree_blocks(int fd, struct ouichefs_superblock *sb)
 
 	/* other blocks */
 	memset(bfree, 0xff, OUICHEFS_BLOCK_SIZE);
-	for (i = 1; i < le32toh(sb->nr_bfree_blocks); i++) {
+	for (i = 1; i < le32toh(sb->sb_info.nr_bfree_blocks); i++) {
 		ret = write(fd, bfree, OUICHEFS_BLOCK_SIZE);
 		if (ret != OUICHEFS_BLOCK_SIZE) {
 			ret = -1;
