@@ -2,7 +2,7 @@
 #include <fcntl.h>
 
 int main(){
-        int f = open("ouichefs/test_file", O_WRONLY);
+        int f = open("/ouichefs/test_file", O_WRONLY);
         if (write(f, "Hello World!\n", 13) == -1) {
                 return 1;
         }
