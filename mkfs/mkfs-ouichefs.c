@@ -49,12 +49,15 @@ struct ouichefs_superblock {
 	uint32_t nr_ifree_blocks; /* Number of free inodes bitmask blocks */
 	uint32_t nr_bfree_blocks; /* Number of free blocks bitmask blocks */
 
+	uint32_t nr_sliced_blocks; /* Total number of sliced blocks */ // Ajout
+
 	uint32_t nr_free_inodes; /* Number of free inodes */
 	uint32_t nr_free_blocks; /* Number of free blocks */
+	uint64_t nr_free_slices; /* Number of free slices */ // Ajout
 	
-	sector_t s_free_sliced_blocks; /* In-memory next partialy filled block */
+        uint32_t list_free_sliced_blocks; /* In-memory next partialy filled block */ // Ajout
 
-	char padding[4064 - sizeof(sector_t)]; /* Padding to match block size */
+	char padding[4048]; /* Padding to match block size */
 };
 
 struct ouichefs_file_index_block {
@@ -117,7 +120,11 @@ static struct ouichefs_superblock *write_superblock(int fd, struct stat *fstats)
 	sb->nr_bfree_blocks = htole32(nr_bfree_blocks);
 	sb->nr_free_inodes = htole32(nr_inodes - 1);
 	sb->nr_free_blocks = htole32(nr_data_blocks - 1);
-	sb->s_free_sliced_blocks = 0;
+	// Ajout
+	sb->nr_sliced_blocks = 0;
+	sb->nr_free_slices = 0;
+	sb->list_free_sliced_blocks = 0;
+	// FIN Ajout
 
 	ret = write(fd, sb, sizeof(struct ouichefs_superblock));
 	if (ret != sizeof(struct ouichefs_superblock)) {
