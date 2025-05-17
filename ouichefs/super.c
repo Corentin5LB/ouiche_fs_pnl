@@ -116,8 +116,12 @@ static int sync_sb_info(struct super_block *sb, int wait)
 	disk_sb->nr_free_inodes = sbi->nr_free_inodes;
 	disk_sb->nr_free_blocks = sbi->nr_free_blocks;
 	disk_sb->nr_free_slices = sbi->nr_free_slices;
-	disk_sb->s_free_sliced_blocks = sbi->s_free_sliced_blocks;
-
+	// Ajout
+	disk_sb->nr_sliced_blocks = sbi->nr_sliced_blocks;
+	disk_sb->nr_free_slices = sbi->nr_free_slices;
+	disk_sb->list_free_sliced_blocks = sbi->list_free_sliced_blocks;
+	// FIN Ajout
+	
 	mark_buffer_dirty(bh);
 	if (wait)
 		sync_dirty_buffer(bh);
@@ -277,8 +281,11 @@ int ouichefs_fill_super(struct super_block *sb, void *data, int silent)
 	sbi->nr_bfree_blocks = csb->nr_bfree_blocks;
 	sbi->nr_free_inodes = csb->nr_free_inodes;
 	sbi->nr_free_blocks = csb->nr_free_blocks;
+	// Ajout
+	sbi->nr_sliced_blocks = csb->nr_sliced_blocks;
 	sbi->nr_free_slices = csb->nr_free_slices;
-	sbi->s_free_sliced_blocks = csb->s_free_sliced_blocks;
+	sbi->list_free_sliced_blocks = csb->list_free_sliced_blocks;
+	// FIN Ajout
 	sb->s_fs_info = sbi;
 
 	brelse(bh);
