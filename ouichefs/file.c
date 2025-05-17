@@ -239,50 +239,70 @@ ssize_t ouichefs_file_read(struct file *file, char __user *buf, size_t count, lo
         
 	struct inode *inode = file->f_inode;
 
-	pr_debug("file size : %lld\n", inode->i_size);
+	pr_debug("pos : %lld; count %ld; file size : %lld\n\n", *pos, count, inode->i_size);
 
+	
+	if (inode->i_size <= *pos)
+		return 0;
+	
 	while(retval < count && *pos < inode->i_size) {
 		struct buffer_head bh_block = {0, }, *bh_data;
 		size_t start, nb_bytes;
 		sector_t file_block_id;
+		bh_block.b_blocknr = 0;
 
-		// Recherche du bloc à lire
+		/* Search block to read */
 	        file_block_id = *pos / OUICHEFS_BLOCK_SIZE;
 	        err = ouichefs_file_get_block(inode, file_block_id, &bh_block, 0);
 		if (err != 0) {
 			return err;
 		}
 
-		// Charge le bloc depuis le disque
-		pr_debug("b_id : %llu, b_no : %llu\n", file_block_id, bh_block.b_blocknr);
-		bh_data = sb_bread(inode->i_sb, bh_block.b_blocknr);
-	        if (!bh_data || IS_ERR(bh_data)) {
-			// gestion d'erreur TODO
-			pr_err("erreur lecture block numéro %llu\n", bh_block.b_blocknr);
-		        return -EIO;
-		}
-		pr_debug("buffer size : %ld\n", bh_data->b_size);
-
-		// copie vers l'utilisateur
-	        start = *pos % OUICHEFS_BLOCK_SIZE;
+		/* Copy parameters */
+		start = *pos % OUICHEFS_BLOCK_SIZE;
 		nb_bytes = min((size_t) (inode->i_size - *pos),
 			       (size_t) min((OUICHEFS_BLOCK_SIZE - start),
 					    (count - retval)));
-	        err = copy_to_user(&buf[retval],
-				   &(bh_data->b_data[start]),
-				   nb_bytes);
+		/* See block chosen is allocated, if not put 0 in */
+		if (bh_block.b_blocknr == 0) {
+			nb_bytes = min((size_t) (inode->i_size - *pos),
+				       (size_t) min((OUICHEFS_BLOCK_SIZE - start),
+						    (count - retval)));
+			char z_buf[128];
+			memset(z_buf, 0, 128);
+			start = *pos % OUICHEFS_BLOCK_SIZE;
+			for(int i = 0, j = 0; i < BLOCK_SIZE / 128 && j < nb_bytes; i++) {
+				err |= copy_to_user(&buf[retval + j], z_buf, min((size_t) 128, (size_t) (nb_bytes - j)));
+				j += 128;
+			}
+			
+		} else {
+		
+			/* Read bloc from disk */
+			pr_debug("b_id : %llu, b_no : %llu\n", file_block_id, bh_block.b_blocknr);
+			bh_data = sb_bread(inode->i_sb, bh_block.b_blocknr);
+			if (!bh_data || IS_ERR(bh_data)) {
+				pr_err("erreur lecture block numéro %llu\n", bh_block.b_blocknr);
+				return -EIO;
+			}
+			pr_debug("buffer size : %ld\n", bh_data->b_size);
+
+			err = copy_to_user(&buf[retval],
+					   &(bh_data->b_data[start]),
+					   nb_bytes);
+			/* Free read block */
+			brelse(bh_data);
+		}
 		pr_debug("start : %lu, count : %lu, nb_bytes : %lu"
 			 ", err : %d, retval : %lu\n",
 			 start, count, nb_bytes, err, retval);
 
-		// Libère le bloc lu
-		brelse(bh_data);
-
-		// Cas d'erreur
+		/* Error case */
 		if (err) {
 			return -ENOMEM;
 		}
 
+		/* Incremente */
 		// Augmenter le nombre d'octets lu et la position dans le fichier
 		retval += nb_bytes;
 		*pos += nb_bytes;
