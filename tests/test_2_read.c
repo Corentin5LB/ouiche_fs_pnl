@@ -2,7 +2,7 @@
 #include <fcntl.h>
 
 int main(){
-        int f = open("test_file", O_RDWR);
+        int f = open("test_file", O_WRONLY);
         if (write(f, "Hello block 1\n", 14) == -1) {
                 return 1;
         }
