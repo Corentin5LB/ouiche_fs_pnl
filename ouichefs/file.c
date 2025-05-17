@@ -58,6 +58,9 @@ static int ouichefs_file_get_block(struct inode *inode, sector_t iblock,
 		}
 		index->blocks[iblock] = bno;
 		pr_info("used block no : %d\n", bno);
+		ci->i_blocks ++; // Augmente le nombre de bloc
+		mark_buffer_dirty(bh_index);
+		sync_dirty_buffer(bh_index);
 	} else {
 		bno = index->blocks[iblock];
 	}
