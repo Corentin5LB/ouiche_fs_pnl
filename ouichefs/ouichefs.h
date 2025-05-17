@@ -124,6 +124,7 @@ extern const struct address_space_operations ouichefs_aops;
 #define NB_SLICE OUICHEFS_BLOCK_SIZE / SLICE_SIZE
 #define SLICE_MAGIC 0xDEADBEEF
 
+#define MAX_SMALL_FILE_SIZE (NB_SLICE - 1) * SLICE_SIZE
 
 /* Structure representing the metadatas of a sliced block
  * located in the first slice of the block */

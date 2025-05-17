@@ -23,7 +23,7 @@ int ouichefs_file_get_slice(struct inode *inode, uint32_t slice_id, slice_t *sli
 	slice_t slice;
 
 	// Si le numéro de slice dépasse le nombre de slice disponible
-	if (slice_id >= OUICHEFS_BLOCK_SIZE >> 2)
+	if (slice_id > OUICHEFS_BLOCK_SIZE >> 2)
 		return -EFBIG;
 
 	// Lecture du bloc d'index
@@ -36,7 +36,7 @@ int ouichefs_file_get_slice(struct inode *inode, uint32_t slice_id, slice_t *sli
 	if (index->blocks[slice_id] == 0) {
 		if (!create) {
 			ret = 0;
-			slice_result = 0;
+			*slice_result = 0;
 			goto brelse_index;
 		}
 		// Alloue la slice
@@ -362,7 +362,7 @@ int ouichefs_small_file_to_large(struct inode *inode)
 	int pos, i;
 	
 
-	if (inode->i_size < (OUICHEFS_BLOCK_SIZE + (OUICHEFS_BLOCK_SIZE >> 1))) {
+	if (inode->i_size < MAX_SMALL_FILE_SIZE) {
 		pr_info("Tentative de changer un petit fichier en grand alors qu'il est petit.\n");
 		return 0;
 	}
