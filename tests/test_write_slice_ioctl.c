@@ -13,6 +13,9 @@ int main(){
         if (write(g, "Hello SLICE 2\n", 15) == -1) {
                 return 1;
         }
+        if (write(f, "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz",208) == -1) {
+                return 1;
+        }
 
         if(ioctl(f,DISPLAY_BLOCK) != 0)
                 return 2;

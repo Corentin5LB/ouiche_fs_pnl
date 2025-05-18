@@ -385,10 +385,10 @@ ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t c
 	struct inode *inode = file->f_inode;
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(inode->i_sb);
 
-	if (*pos + count > 128) {
+	/*if (*pos + count > 128) {
 		pr_err("TOO MUCH FOR A SMALL FILE\n");
 		return -EFBIG;
-	}
+	}*/
 
 	while (retval < count) {
 		struct buffer_head *bh_data;
@@ -459,40 +459,45 @@ long display_block(struct file *f)
 	char slice_data[129];
 
 	/* Only used for "small files" : size under 128o */
-	if (ino->i_size > 128) {
-		pr_err("FILE TOO BIG\n");
-		return -EFBIG;
-	}
+	int i = 0;
 
 	slice_t slice;
-	err = ouichefs_file_get_slice(ino, 0, &slice, 0);
+	err = ouichefs_file_get_slice(ino, i, &slice, 0);
 	if (err != 0) {
 		pr_err("GET SLICE ERROR\n");
 		return err;
 	}
-	if (slice == 0) {
-		pr_err("PAS DE BLOC ALLOUE\n");
-		return -1;
+	while (slice != 0) {
+
+		if (slice == 0) {
+			pr_err("PAS DE BLOC ALLOUE\n");
+			return -1;
+		}
+	
+		struct buffer_head *bh_data;
+		uint32_t bno = ouichefs_slice_bno(slice);
+		bh_data = sb_bread(ino->i_sb, bno);
+	
+		if (!bh_data || IS_ERR(bh_data)) {
+			pr_err("IO ERROR BLOCK %u\n", bno);
+			return -EIO;
+		}
+	
+		pr_info("AFFICHAGE DU CONTENU DU BLOC NUMERO %u\n",bno);
+		slice_data[128] = '\0';
+		for (int i = 0; i < 32; i++) {
+			memcpy(slice_data, (bh_data->b_data + (128*i)), 128);
+			/* print the string with the special characters */
+			// a tester, s'il faut rajouter des options comme ESCAPE NULL
+			pr_info("%128pE\n",(void *) slice_data);
+		}
+		i++;
+		err = ouichefs_file_get_slice(ino, i, &slice, 0);
+		if (err != 0) {
+			pr_err("GET SLICE ERROR\n");
+			return err;
+		}
 	}
-
-	struct buffer_head *bh_data;
-	uint32_t bno = ouichefs_slice_bno(slice);
-	bh_data = sb_bread(ino->i_sb, bno);
-
-	if (!bh_data || IS_ERR(bh_data)) {
-		pr_err("IO ERROR BLOCK %u\n", bno);
-		return -EIO;
-	}
-
-	pr_info("AFFICHAGE DU CONTENU DU BLOC NUMERO %u\n",bno);
-	slice_data[128] = '\0';
-	for (int i = 0; i < 32; i++) {
-		memcpy(slice_data, (bh_data->b_data + (128*i)), 128);
-		/* print the string with the special characters */
-		// a tester, s'il faut rajouter des options comme ESCAPE NULL
-		pr_info("%128pE\n",(void *) slice_data);
-	}
-
 	return 0;
 }
 
