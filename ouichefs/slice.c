@@ -371,7 +371,7 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 	        /* Free the block */
 		put_block(sb_info, bno);
 	} else {
-		memset(&(bh_slice->b_data[(slice+1) * SLICE_SIZE]), 0, SLICE_SIZE);
+		memset(&(bh_slice->b_data[(slice_nr+1) * SLICE_SIZE]), 0, SLICE_SIZE);
 		/* synchronize the block with the disk */
 		mark_buffer_dirty(bh_slice);
 		sync_dirty_buffer(bh_slice);
