@@ -1,9 +1,3 @@
-/* Fichier de test: scenario 1
-
-
-
-*/
-
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>

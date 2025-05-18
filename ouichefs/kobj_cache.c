@@ -107,7 +107,7 @@ static ssize_t files_show(struct kobject *partition,
 {
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(get_sb_from_kobj(partition));
 	return snprintf(buf, 16, "%u\n", sb_info->nr_inodes -
-					 sb_info->nr_free_inodes);
+					 sb_info->nr_free_inodes - 1);
 }
 
 static ssize_t small_files_show(struct kobject *partition,
