@@ -14,7 +14,6 @@
 #include <linux/list.h>
 #include <linux/kobject.h>
 
-#include "kobj_cache.h"
 #include "ouichefs.h"
 
 /*

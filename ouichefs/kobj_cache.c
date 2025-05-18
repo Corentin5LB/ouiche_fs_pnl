@@ -3,7 +3,6 @@
 #include <linux/list.h>
 #include <linux/sysfs.h>
 
-#include "kobj_cache.h"
 #include "ouichefs.h"
 
 
@@ -151,11 +150,17 @@ static struct attribute *attrs[] = {
 static struct attribute_group attr_grp = { .attrs = attrs, };
 
 
-/* Create a new kobject in /sys/ouichefs/ linked to the partition
- * represented by the superblock sb and stored in the cache */
+/**
+ * Instanciate a new kobject in /sys/ouichefs/ representing a 
+ * partition and add it to the kobject list of ouichefs
+ * @sb : pointer to the super_block of the partition
+ * @dev_name : name of the partition
+ 
+ * @return : kobj_cache containing the newly allocated kobject */
 struct kobj_cache *mk_partition_kobj(struct super_block *sb,
 				     const char *dev_name)
 {
+	int err = -ENOMEM;
 	/* Creation of the cache object */
 	struct kobj_cache *kobj_cache_entry = kmalloc(sizeof(struct kobj_cache),GFP_KERNEL);
 	if (kobj_cache_entry == NULL) {
@@ -163,49 +168,53 @@ struct kobj_cache *mk_partition_kobj(struct super_block *sb,
 		goto err_kmalloc;
 	}
 
-	list_add(&kobj_cache_entry->cache,&kobj_cache_list);
-	kobj_cache_entry->sb = sb;
-
 	/* Creation of the /sys/ouichefs/<partition> directory and
-	 * sub_files defined in attr_grp */
+	 * sub files defined in attr_grp */
 	kobj_cache_entry->kobj = kobject_create_and_add(dev_name,ouichefs_kobj);
-	if (IS_ERR(kobj_cache_entry->kobj)) {
+	if (kobj_cache_entry->kobj == NULL) {
 		pr_err("kobject_create_and_add() failed\n");
 		goto err_create;
 	}
-	if (sysfs_create_group(kobj_cache_entry->kobj, &attr_grp)) {
+	err = sysfs_create_group(kobj_cache_entry->kobj, &attr_grp);
+	if (err != 0) {
 		pr_err("sysfs_create_groupe() failed\n");
 		goto err_group;
 	}
 
+	kobj_cache_entry->sb = sb;
+	list_add(&kobj_cache_entry->cache,&kobj_cache_list);
 	return kobj_cache_entry;
 
 err_group:
 	kobject_put(kobj_cache_entry->kobj);
 err_create:
-	list_del(&kobj_cache_entry->cache);
 	kfree(kobj_cache_entry);
 err_kmalloc:
-	/* Peut-etre faire une gestion plus fine d'erreurs
-	 * avec differents codes de retour */
-	return ERR_PTR(-1);
+	return ERR_PTR(err);
 }
 
 
-/* Destroy the /sys/ouichefs/<partition> kobject and
- * remove it from the cache 
- * DOES NOT FREE THE SUPERBLOCK */
+/**
+ * Free and remove the kobject representing the superblock in the sysfs
+ * interface from the kobject cache list.
+ * @sb : pointer to the super_block
+ *
+ * Note : does not have any side-effect on the superblock */
 void rm_partition_kobj(struct super_block *sb)
 {
 	struct kobj_cache *partition_kobj = get_cache_from_sb(sb);
+	if (partition_kobj == NULL) {
+		pr_err("kobject not found !\n");
+		return;
+	}
 	kobject_put(partition_kobj->kobj);
 	list_del(&partition_kobj->cache);
 	kfree(partition_kobj);
 }
 
-/* Calls an equivalent of rm_partition_cache on each
- * entry of the cache_list when the ouichefs vfs is
- * unloaded */
+/**
+ * Calls an equivalent of rm_partition_cache() on each entry of the
+ * cache_list when ouichefs is unloaded from the kernel. */
 void rm_cache()
 {
 	struct kobj_cache *cursor, *temp;
