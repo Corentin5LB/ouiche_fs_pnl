@@ -214,8 +214,8 @@ static int ouichefs_open(struct inode *inode, struct file *file) {
 		struct ouichefs_sb_info *sbi = OUICHEFS_SB(sb);
 		struct ouichefs_inode_info *ci = OUICHEFS_INODE(inode);
 		struct ouichefs_file_index_block *index;
-		struct buffer_head *bh_index;
-		sector_t iblock;
+		struct buffer_head *bh_index, *bh2;
+		uint32_t i;
 
 		/* Read index block from disk */
 		bh_index = sb_bread(sb, ci->index_block);
@@ -223,13 +223,40 @@ static int ouichefs_open(struct inode *inode, struct file *file) {
 			return -EIO;
 		index = (struct ouichefs_file_index_block *)bh_index->b_data;
 
-		for (iblock = 0; index->blocks[iblock] != 0; iblock++) {
-			put_block(sbi, index->blocks[iblock]);
-			index->blocks[iblock] = 0;
+		if (inode->i_blocks == 1) {
+			uint32_t j;
+			/* Parse slices and liberate them */
+			for (i = 0, j = 0; i < OUICHEFS_FILE_MAX_SLICES && j < index->nr_slice; i++) {
+				if (index->slices[i] == 0)
+					continue;
+				ouichefs_free_slice(sb, index->slices[i]);
+				j++;
+				index->slices[i] = 0;
+			}
+			index->nr_slice = 0;
+		} else {
+			uint32_t j;
+			/* Parse blocks, clean and liberate them */
+			for (i = 0, j = 0; i < OUICHEFS_FILE_MAX_BLOCKS && j < inode->i_blocks; i++) {
+				if (index->blocks[i] == 0)
+					continue;
+				j++;
+				bh2 = sb_bread(sb, index->blocks[i]);
+				if (!bh2)
+					continue;
+				memset(bh2->b_data, 0, OUICHEFS_BLOCK_SIZE);
+				mark_buffer_dirty(bh2);
+				brelse(bh2);
+				put_block(sbi, index->blocks[i]);
+				index->blocks[i] = 0;
+			}
 		}
 		inode->i_size = 0;
 		inode->i_blocks = 1;
 
+		
+		mark_buffer_dirty(bh_index);
+		sync_dirty_buffer(bh_index);
 		brelse(bh_index);
 	}
 	
