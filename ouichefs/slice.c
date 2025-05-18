@@ -62,53 +62,56 @@ brelse_index:
 /**
  * Add a sliced block in the list of partially filled blocks
  * @sb: pointer to the superblock of the partition
- * @f_meta: pointer to the 
+ * @f_meta: pointer to the metadata of the sliced block
  * @block_no: id of the sliced block
  *
- * @return: 0 on success
-*/
+ * @return: 0 on success */
 static int add_slice(struct super_block *sb, struct ouichefs_slice_metadata *f_meta, int block_no)
 {
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
 	struct buffer_head *bh_other;
 	struct ouichefs_slice_metadata *other_meta;
 	int bno = sb_info->list_free_sliced_blocks;
-	int ret = 0;
 
-	/* */
+	/* Check if the list of partially filled block is not empty */
 	if (bno) {
-		/* Fetch block metadata */
+		/* Fetch next partially filled block metadata */
 		bh_other = sb_bread(sb, bno);
 		if (!bh_other) {
-			ret = -EIO;
-			goto end;
+			return -EIO;
 		}
 		other_meta = BH_METADATA(bh_other);
 		if (other_meta->sl_magic != SLICE_MAGIC) {
 			brelse(bh_other);
-			ret = -EIO;
-			goto end;
+			return -EIO;
 		}
-		/* Add link */
+		/* Link the block with the previous one */
 		other_meta->sl_prev_block = block_no;
-		/* Synchronize block */
+		/* Synchronize block with the disk */
 		mark_buffer_dirty(bh_other);
 		sync_dirty_buffer(bh_other);
 		brelse(bh_other);
 	}
-	/* Link super and new block */
+	/* Link superblock and the new block */
 	f_meta->sl_next_block = bno;
-	f_meta->sl_prev_block = 0; // Not necessary if block is not corrupted
+	f_meta->sl_prev_block = 0; // Not necessary if the block is not corrupted
 	sb_info->list_free_sliced_blocks = block_no;
-end:
-	return ret;
+
+	return 0;
 }
 
+/**
+ * 
+ *
+ *
+ *
+ * @return: 0 on success
+ */
 static int release_slice(struct super_block *sb, struct ouichefs_sb_info *sb_info, struct ouichefs_slice_metadata *f_meta)
 {
-	int bno;
 	struct buffer_head *bh_other;
 	struct ouichefs_slice_metadata *other_meta;
+	int bno;
 	int ret = 0;
 
 	/* Remove from previous block in the list */
