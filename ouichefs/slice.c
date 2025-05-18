@@ -371,6 +371,7 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 	        /* Free the block */
 		put_block(sb_info, bno);
 	} else {
+		memset(&(bh_slice->b_data[(slice+1) * SLICE_SIZE]), 0, SLICE_SIZE);
 		/* synchronize the block with the disk */
 		mark_buffer_dirty(bh_slice);
 		sync_dirty_buffer(bh_slice);
@@ -390,12 +391,18 @@ int ouichefs_small_file_to_large(struct inode *inode)
 	struct super_block *sb = inode->i_sb;
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
 	struct ouichefs_inode_info *i_info = OUICHEFS_INODE(inode);
-	struct buffer_head *bh_slice, *bh_block, *bh_index;
-	int ret = 0, bno_slice, bno_block, slice_no;
+	struct buffer_head *bh_slice, *bh_block = NULL, *bh_index;
+	int ret = 0, bno_block;
 	struct ouichefs_file_index_block *new_index, *index;
-	int pos, i;
+	uint32_t pos, i, j, nb;
+	uint32_t b_id, prev_b_id = 0;
+	uint32_t cpt_b = 0;
 	
 
+	if (inode->i_blocks == 1) {
+		pr_info("Tentatove de changer un grand fichier en grand fichier. REFUSÉ!!!\n");
+		return 0;
+	}
 	if (inode->i_size < MAX_SMALL_FILE_SIZE) {
 		pr_info("Tentative de changer un petit fichier en grand alors qu'il est petit.\n");
 		return 0;
@@ -403,86 +410,101 @@ int ouichefs_small_file_to_large(struct inode *inode)
 
 	new_index = kmalloc(sizeof(struct ouichefs_file_index_block), GFP_KERNEL);
 	// Initie le nouvelle index à 0
-	memset32(&(new_index->blocks[0]), 0, (OUICHEFS_BLOCK_SIZE >> 2));
+	memset(new_index, 0, OUICHEFS_BLOCK_SIZE);
 
 	// Récupérer l'index du fichier
 	bh_index = sb_bread(sb, i_info->index_block);
 	if (!bh_index) {
 		pr_err("IO erreur : bloc d'index\n");
-		ret = -EIO;
-		goto end;
+	        kfree(new_index);
+		return -EIO;
 	}
 	index = (struct ouichefs_file_index_block *)bh_index->b_data;
 
-	for (pos = 0; index->blocks[pos * (NB_SLICE)] != 0; pos++) {
-		// Récupérer un nouveau bloc
-		bno_block = get_free_block(sb_info);
-		if (!bno_block) {
-			pr_err("Pas de bloc libre\n");
-			ret = -ENOSPC;
-			goto reset_state;
+	for (pos = 0, nb = 0; pos < OUICHEFS_FILE_MAX_SLICES && nb < index->nr_slice; pos++) {
+		if (index->slices[pos] == 0)
+			continue;
+
+		// vérifier si on pass à un nuveau block
+		b_id = pos / NB_SLICE;
+		if (b_id != prev_b_id) {
+			mark_buffer_dirty(bh_block);
+			brelse(bh_block);
+			bh_block = NULL;
 		}
-		bh_block = sb_bread(sb, bno_block);
+		// Si on a pas de block en récup un nouveau
 		if (!bh_block) {
-			pr_err("IO erreur : nouveau bloc\n");
-			put_block(sb_info, bno_block);
+			bno_block = get_free_block(sb_info);
+			if (!bno_block) {
+				pr_err("Pas de bloc libre\n");
+				ret = -ENOSPC;
+				goto reset_state;
+			}
+			bh_block = sb_bread(sb, bno_block);
+			if (!bh_block) {
+				pr_err("IO erreur : nouveau bloc\n");
+				put_block(sb_info, bno_block);
+				ret = -EIO;
+				goto reset_state;
+			}
+			new_index->blocks[b_id] = bno_block;
+			cpt_b++;
+		}
+		// charger le slice
+		bh_slice = sb_bread(sb, ouichefs_slice_bno(index->slices[pos]));
+		if (!bh_slice) {
+			pr_err("IO erreur slice\n");
+			brelse(bh_block);
 			ret = -EIO;
 			goto reset_state;
 		}
 
-		new_index->blocks[pos] = bno_block;
-		// Copie des slices dans un bloc
-		for (i = 0; i < NB_SLICE && index->blocks[i + (pos * (NB_SLICE))] != 0; i++) {
-			// Récupère le slice
-			bno_slice = ouichefs_slice_bno(index->blocks[i + (pos * (NB_SLICE))]);
-			slice_no = ouichefs_slice_sno(index->blocks[i + (pos * (NB_SLICE))]);
-			bh_slice = sb_bread(sb, bno_slice);
-			if (!bh_slice) {
-				pr_err("IO erreur : slice\n");
-				ret = -EIO;
-				goto brelse_bloc;
-			}
-			// Copie le slice
-			memcpy(&(bh_block->b_data[i*SLICE_SIZE]), &(bh_slice->b_data[slice_no]), SLICE_SIZE);
-			// Remettre le slice
-			brelse(bh_slice);
-		}
-		// MAJ du nouveau bloc
-		mark_buffer_dirty(bh_block);
-		sync_dirty_buffer(bh_block);
-		brelse(bh_block);
-		continue;
-		
-		// Cas d'erreur, annuler la conversion
-	brelse_bloc:
-		brelse(bh_block);
-		goto reset_state;
+		// copier les données
+		uint32_t block_start = pos % SLICE_SIZE;
+		uint32_t slice_start = (ouichefs_slice_sno(index->slices[pos]) + 1) * SLICE_SIZE;
+		memcpy(&(bh_block->b_data[block_start]), &(bh_slice->b_data[slice_start]), SLICE_SIZE);
+
+		// release slice
+		brelse(bh_slice);
 	}
-	
-	// Libère les slices
-	// CRITIQUE point de non retour!
-	for (i = 0; i < (OUICHEFS_BLOCK_SIZE >> 2) && index->blocks[i] != 0; i++) {
-		// On ignore l'échec de libération
-	        ret = ouichefs_free_slice(sb, index->blocks[i]);
-		if (ret)
-			pr_err("Erreur de libération du slice %d\n", i);
+	mark_buffer_dirty(bh_block);
+	brelse(bh_block);
+
+	// CRITIQUE point de non retour !!!
+	// libère les slices
+	for (i = 0, j = 0; i < OUICHEFS_FILE_MAX_SLICES && j < index->nr_slice; i++) {
+		if (index->slices[i] == 0)
+			continue;
+		if (ouichefs_free_slice(sb, index->slices[i]))
+			pr_err("Erreur de libération du slice %u, IGNORÉ\n", i);
+		j++;
 	}
-	
-	// enregistre le nouvelle index 
-	memcpy(&(index->blocks[0]), &(new_index->blocks[0]), (OUICHEFS_BLOCK_SIZE >> 2));
+
+	// enregistre nouvelle index
+	memcpy((char *) index, (char *) new_index, OUICHEFS_BLOCK_SIZE);
 
 	mark_buffer_dirty(bh_index);
 	sync_dirty_buffer(bh_index);
-	brelse(bh_block);
+	brelse(bh_index);
 	kfree(new_index);
-	return 0;
+
+	inode->i_blocks = cpt_b + 1;
 	
+	return 0;
+
 reset_state:
-	for (i = 0; i < (OUICHEFS_BLOCK_SIZE >> 2) && new_index->blocks[i] != 0; i++) {
+	for (i = 0, j = 0; i < OUICHEFS_FILE_MAX_BLOCKS && j < cpt_b; i++) {
+		if (new_index->blocks[i] == 0)
+			continue;
+		bh_block = sb_bread(sb, new_index->blocks[i]);
+		if (!bh_block)
+			continue; // On ne peu pas s'arreter
+		memset(bh_block->b_data, 0, OUICHEFS_BLOCK_SIZE);
+		mark_buffer_dirty(bh_index);
+		brelse(bh_block);
 		put_block(sb_info, new_index->blocks[i]);
 	}
 	brelse(bh_index);
-end:
 	kfree(new_index);
 	return ret;
 }
