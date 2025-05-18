@@ -8,6 +8,8 @@
 #define _OUICHEFS_H
 
 #include <linux/fs.h>
+#include <linux/kobject.h>
+#include <linux/list.h>
 
 #define OUICHEFS_MAGIC 0x48434957
 
@@ -88,18 +90,20 @@ struct ouichefs_sb_info {
 };
 
 struct ouichefs_file_index_block {
-	uint32_t nr_slice;
 	union {
-		uint32_t blocks[(OUICHEFS_BLOCK_SIZE >> 2) - 1];
-		slice_t  slices[(OUICHEFS_BLOCK_SIZE >> 2) - 1];
+		uint32_t blocks[(OUICHEFS_BLOCK_SIZE >> 2)]; /* List of blocks in the file */
+		struct {
+			uint32_t nr_slice; /* Number of slices in the file */
+			slice_t  slices[(OUICHEFS_BLOCK_SIZE >> 2) - 1]; /* List of slices in the file */
+		};
 	};
 };
 
 struct ouichefs_dir_block {
 	struct ouichefs_file {
-		uint32_t inode;
-		char filename[OUICHEFS_FILENAME_LEN];
-	} files[OUICHEFS_MAX_SUBFILES];
+		uint32_t inode; /* The file's corresponding inode */
+		char filename[OUICHEFS_FILENAME_LEN]; /* The name of the file */
+	} files[OUICHEFS_MAX_SUBFILES]; /* List of files in the directory */
 };
 
 /* superblock functions */
@@ -121,33 +125,28 @@ extern const struct address_space_operations ouichefs_aops;
 	(container_of(inode, struct ouichefs_inode_info, vfs_inode))
 
 
-/* Modification à partir d'ICI */
 
+/* slices */
 #define SLICE_SIZE (1 << 7)
 #define NB_SLICE OUICHEFS_BLOCK_SIZE / SLICE_SIZE
 #define SLICE_MAGIC 0xDEADBEEF
+#define MAX_SMALL_FILE_SIZE (NB_SLICE - 2) * SLICE_SIZE
 
-#define MAX_SMALL_FILE_SIZE (NB_SLICE - 1) * SLICE_SIZE
+
 
 /* Structure representing the metadatas of a sliced block
  * located in the first slice of the block */
 struct ouichefs_file_metadata {
-	uint32_t sl_magic; /* Nombre magic, cas de corruption */
+	uint32_t sl_magic; /* Magic cumbre, in case of corruption */
 	
-	uint32_t sl_bitmap; /* Champs de bits d'utilisation des slice */
-	uint32_t sl_nr_free_slice; /* Number of free slices on this block */
+	uint32_t sl_bitmap; /* Bitmap of used/unused slices in the block */
+	uint32_t sl_nr_free_slice; /* Number of free slices on the block */
 
 	/* Doubly linked-list of all the sliced blocks */
 	sector_t sl_next_block; /* Next sliced block */
 	uint32_t sl_prev_block; /* Previous sliced block */
 };
 
-#define BH_INDEX(buffer_head) \
-	((struct ouichefs_file_index_block *) (buffer_head)->b_data)
-#define BH_METADATA(buffer_head) \
-	((struct ouichefs_file_metadata *) (buffer_head)->b_data)
-#define BH_SLICE_DATA(buffer_head, sno)		\
-	&(((char *) (buffer_head)->b_data)[SLICE_SIZE * (sno)])
 
 
 /* slice handler */
@@ -156,20 +155,43 @@ struct ouichefs_file_metadata {
 #define SLICE_SLICE_MASK 0x1F
 #define SLICE_SLICE_SHIFT 27
 
+
+
+/**
+ * Helper function to create a slice
+ * @bno : block number
+ * @sno : slice number in the block
+ *
+ * @return : the encoded slice
+ **/
 static inline slice_t ouichefs_to_slice(uint32_t bno, uint32_t sno)
 {
 	return (bno & SLICE_BLOCK_MASK) | ((sno & SLICE_SLICE_MASK) << SLICE_SLICE_SHIFT);
 }
 
+/**
+ * Helper function to read the block number from the slice
+ * @slice : the encoded slice
+ *
+ * @return : the block number
+ **/
 static inline uint32_t ouichefs_slice_bno(slice_t slice)
 {
 	return slice & SLICE_BLOCK_MASK;
 }
 
+/**
+ * Helper function to read the slice number from the slice
+ * @slice : the encoded slice
+ *
+ * @return : the slice number
+ **/
 static inline uint32_t ouichefs_slice_sno(slice_t slice)
 {
 	return (slice >> SLICE_SLICE_SHIFT) & SLICE_SLICE_MASK;
 }
+
+
 
 /* slice functions */
 int ouichefs_file_get_slice(struct inode *inode, uint32_t slice_id, slice_t *slice_result, int create);
@@ -178,6 +200,47 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice);
 int ouichefs_small_file_to_large(struct inode *inode);
 int ouichefs_large_file_to_small(struct inode *inode);
 
+
+
+/* Buffer head macro conversion */
+#define BH_INDEX(buffer_head) \
+	((struct ouichefs_file_index_block *) (buffer_head)->b_data)
+#define BH_METADATA(buffer_head) \
+	((struct ouichefs_file_metadata *) (buffer_head)->b_data)
+#define BH_SLICE_DATA(buffer_head, sno)		\
+	&(((char *) (buffer_head)->b_data)[SLICE_SIZE * (sno)])
+
+
+
+/* IO control to display the first block of a sliced file */
 #define DISPLAY_BLOCK _IO(0x88, 'D')
+
+
+
+/* SYSFS interface for the ouich_fs virtual file system
+ * Each mounted partition of ouichefs got read-only attributes in
+ * the sub-directory "/sys/ouichefs/<parition>" */
+extern struct kobject *ouichefs_kobj;
+
+/* cache list to link the superblock structure
+ * with the corresponding kobject in sysfs */
+extern struct list_head kobj_cache_list;
+
+struct kobj_cache {
+	struct super_block *sb;	/* superblock representing the partition */
+	struct kobject *kobj;	/* sysfs interface of the partition */
+	struct list_head cache;	/* list of partition's kobjects */
+};
+
+/* Instantiate a new kobject for the given partition represented by the
+ * superblock 'sb' and add it to the kobject cache list of ouichefs */
+struct kobj_cache *mk_partition_kobj(struct super_block *sb, const char *dev_name);
+
+/* Free and remove the kobject represented by the superblock 'sb' from
+ * the kobject cache list and free its kobject */
+void rm_partition_kobj(struct super_block *sb);
+
+/* Free the entire cache */
+void rm_cache(void);
 
 #endif /* _OUICHEFS_H */
