@@ -49,13 +49,16 @@ struct ouichefs_superblock_info {
 	uint32_t nr_ifree_blocks; /* Number of free inodes bitmask blocks */
 	uint32_t nr_bfree_blocks; /* Number of free blocks bitmask blocks */
 
-	uint32_t nr_sliced_blocks; /* Total number of sliced blocks */ // Ajout
+	uint32_t nr_sliced_blocks; /* Total number of sliced blocks */ // ADDED
 
 	uint32_t nr_free_inodes; /* Number of free inodes */
 	uint32_t nr_free_blocks; /* Number of free blocks */
-	uint64_t nr_free_slices; /* Number of free slices */ // Ajout
+	uint64_t nr_free_slices; /* Number of free slices */ // ADDED
+
+	uint32_t nr_small_files; /* Number of small files */ // ADDED
+	uint64_t total_data_size; /* Total number of used bytes */ // ADDED
 	
-        uint32_t list_free_sliced_blocks; /* In-memory next partialy filled block */ // Ajout
+        uint32_t list_free_sliced_blocks; /* In-memory next partially filled block */ // ADDED
 };
 
 #define PADDING ((1 << 12) - sizeof(struct ouichefs_superblock_info))
@@ -127,11 +130,13 @@ static struct ouichefs_superblock *write_superblock(int fd, struct stat *fstats)
 	sb->sb_info.nr_bfree_blocks = htole32(nr_bfree_blocks);
 	sb->sb_info.nr_free_inodes = htole32(nr_inodes - 1);
 	sb->sb_info.nr_free_blocks = htole32(nr_data_blocks - 1);
-	// Ajout
+	// BEGIN ADDED
 	sb->sb_info.nr_sliced_blocks = 0;
 	sb->sb_info.nr_free_slices = 0;
 	sb->sb_info.list_free_sliced_blocks = 0;
-	// FIN Ajout
+	sb->sb_info.nr_small_files = 0;
+	sb->sb_info.total_data_size = 0;
+	// END ADDED
 
 	ret = write(fd, sb, sizeof(struct ouichefs_superblock));
 	if (ret != sizeof(struct ouichefs_superblock)) {
