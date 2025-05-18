@@ -158,7 +158,7 @@ struct ouichefs_file_metadata {
 
 static inline slice_t ouichefs_to_slice(uint32_t bno, uint32_t sno)
 {
-	return (bno & SLICE_BLOCK_MASK) | ((sno << SLICE_SLICE_SHIFT) & SLICE_SLICE_MASK);
+	return (bno & SLICE_BLOCK_MASK) | ((sno & SLICE_SLICE_MASK) << SLICE_SLICE_SHIFT);
 }
 
 static inline uint32_t ouichefs_slice_bno(slice_t slice)
