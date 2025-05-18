@@ -474,18 +474,24 @@ ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t c
 	return retval;
 }
 
-/* ioctl() command of request number DISPLAY_BLOCK used to display the
- * entire block which contains the unique slice of a small file */
+
+/**
+ * ioctl() command of request number DISPLAY_BLOCK used to display the 
+ * entire blocks which contains the slices of a 'small' file
+ * @f: pointer to the file we want to display the blocks
+ *
+ * @return: 0 on success
+ * If there is two slices on the same block, the block is printed twice */
 long display_block(struct file *f)
 {
-	int ret = 0;
 	struct inode *inode = f->f_inode;
 	struct ouichefs_inode_info *i_info = OUICHEFS_INODE(inode);
 	struct super_block *sb = inode->i_sb;
 	struct ouichefs_file_index_block *index;
 	struct buffer_head *bh_index, *bh_data;
+	int ret = 0;
 
-	/* Verify file is using slices */
+	/* Check if the file is using the slice system */
 	if (inode->i_blocks != 0) {
 		pr_info("File is not using slices to store data\n");
 		return -EINVAL;
@@ -496,11 +502,14 @@ long display_block(struct file *f)
 	if (!bh_index)
 		return -EIO;
 	index = BH_INDEX(bh_index);
+
+	/* Go through every slice used by the file */
 	for (i = 0, j = 0; (i < (OUICHEFS_BLOCK_SIZE >> 2) - 1) && j < index->nr_slice; i++) {
-		/* Verify slice is allocated */
-		if (index->slices[i] != 0)
+		/* Check if the slice is allocated */
+		if (index->slices[i] == 0)
 			continue;
-		/* Fetch whole block for slice i*/
+
+		/* Get the block where the i-th slice is stored */
 		bh_data = sb_bread(sb, ouichefs_slice_bno(index->slices[i]));
 		if (!bh_data) {
 			pr_err("IO ERROR BLOCK %u\n", ouichefs_slice_bno(index->slices[i]));
@@ -508,10 +517,10 @@ long display_block(struct file *f)
 			goto brelse;
 		}
 
-		/* Print whole block */
+		/* Print the whole block content (escape special characters)
+		 * 32 lines * 128 ASCII characters, 1 line = 1 slice */
 		pr_info("Showing content of block number %u\n", bno);
 		for (int k = 0; i < 32; i++) {
-			/* print the string with the special characters */
 			pr_info("%128pE\n", (bh_data->b_data + (128*i)));
 		}
 		
@@ -524,6 +533,7 @@ brelse:
 	return ret;
 }
 
+
 long ouichefs_ioctl(struct file *f, unsigned int nr, unsigned long arg)
 {
 	switch (nr) {
@@ -531,6 +541,7 @@ long ouichefs_ioctl(struct file *f, unsigned int nr, unsigned long arg)
 		default: return -1;
 	}
 }
+
 
 const struct file_operations ouichefs_file_ops = {
 	.owner = THIS_MODULE,
