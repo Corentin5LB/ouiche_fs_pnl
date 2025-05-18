@@ -38,6 +38,7 @@
  *
  */
 
+/* contains the slice number and the block number of the slice */
 typedef uint32_t slice_t;
 
 struct ouichefs_inode {
@@ -63,6 +64,13 @@ struct ouichefs_inode_info {
 
 #define OUICHEFS_INODES_PER_BLOCK \
 	(OUICHEFS_BLOCK_SIZE / sizeof(struct ouichefs_inode))
+
+
+
+/*******************************************************************************
+				SUPERBLOCK
+*******************************************************************************/
+
 
 struct ouichefs_sb_info {
 	uint32_t magic; /* Magic number */
@@ -90,6 +98,7 @@ struct ouichefs_sb_info {
 };
 
 struct ouichefs_file_index_block {
+	/* A file is either made of multiple slices or multiple blocks */
 	union {
 		uint32_t blocks[(OUICHEFS_BLOCK_SIZE >> 2)]; /* List of blocks in the file */
 		struct {
@@ -126,18 +135,21 @@ extern const struct address_space_operations ouichefs_aops;
 
 
 
-/* slices */
+/*******************************************************************************
+				SLICES
+*******************************************************************************/
+
+
 #define SLICE_SIZE (1 << 7)
 #define NB_SLICE OUICHEFS_BLOCK_SIZE / SLICE_SIZE
 #define SLICE_MAGIC 0xDEADBEEF
 #define MAX_SMALL_FILE_SIZE (NB_SLICE - 2) * SLICE_SIZE
 
 
-
 /* Structure representing the metadatas of a sliced block
- * located in the first slice of the block */
+ * which are located in the first slice of the block */
 struct ouichefs_file_metadata {
-	uint32_t sl_magic; /* Magic cumbre, in case of corruption */
+	uint32_t sl_magic; /* Magic number, in case of corruption */
 	
 	uint32_t sl_bitmap; /* Bitmap of used/unused slices in the block */
 	uint32_t sl_nr_free_slice; /* Number of free slices on the block */
@@ -148,21 +160,18 @@ struct ouichefs_file_metadata {
 };
 
 
-
-/* slice handler */
-
+/* Masks for the helper functions */
 #define SLICE_BLOCK_MASK 0x07FFFFFF
 #define SLICE_SLICE_MASK 0x1F
 #define SLICE_SLICE_SHIFT 27
 
 
-
 /**
  * Helper function to create a slice
- * @bno : block number
- * @sno : slice number in the block
+ * @bno: block number
+ * @sno: slice number in the block
  *
- * @return : the encoded slice
+ * @return: the encoded slice
  **/
 static inline slice_t ouichefs_to_slice(uint32_t bno, uint32_t sno)
 {
@@ -171,9 +180,9 @@ static inline slice_t ouichefs_to_slice(uint32_t bno, uint32_t sno)
 
 /**
  * Helper function to read the block number from the slice
- * @slice : the encoded slice
+ * @slice: the encoded slice
  *
- * @return : the block number
+ * @return: the block number
  **/
 static inline uint32_t ouichefs_slice_bno(slice_t slice)
 {
@@ -182,15 +191,14 @@ static inline uint32_t ouichefs_slice_bno(slice_t slice)
 
 /**
  * Helper function to read the slice number from the slice
- * @slice : the encoded slice
+ * @slice: the encoded slice
  *
- * @return : the slice number
+ * @return: the slice number
  **/
 static inline uint32_t ouichefs_slice_sno(slice_t slice)
 {
 	return (slice >> SLICE_SLICE_SHIFT) & SLICE_SLICE_MASK;
 }
-
 
 
 /* slice functions */
@@ -211,19 +219,21 @@ int ouichefs_large_file_to_small(struct inode *inode);
 	&(((char *) (buffer_head)->b_data)[SLICE_SIZE * (sno)])
 
 
-
-/* IO control to display the first block of a sliced file */
+/* IO control to display all the blocks containing the slices of a file */
 #define DISPLAY_BLOCK _IO(0x88, 'D')
 
 
 
-/* SYSFS interface for the ouich_fs virtual file system
- * Each mounted partition of ouichefs got read-only attributes in
- * the sub-directory "/sys/ouichefs/<parition>" */
+/*******************************************************************************
+				SYSFS INTERFACE
+*******************************************************************************/
+
+
+/* kobject parent in /sys/ouichefs/ of the partition kobjects */
 extern struct kobject *ouichefs_kobj;
 
-/* cache list to link the superblock structure
- * with the corresponding kobject in sysfs */
+/* List of each kobject representing a ouichefs mounted partition 
+ * used to get the superblock structure from the kobject and vice-versa */
 extern struct list_head kobj_cache_list;
 
 struct kobj_cache {
@@ -232,15 +242,16 @@ struct kobj_cache {
 	struct list_head cache;	/* list of partition's kobjects */
 };
 
-/* Instantiate a new kobject for the given partition represented by the
- * superblock 'sb' and add it to the kobject cache list of ouichefs */
+/* Instanciate a new kobject in /sys/ouichefs/ representing a 
+ * partition and add it to the kobject list of ouichefs */
 struct kobj_cache *mk_partition_kobj(struct super_block *sb, const char *dev_name);
 
-/* Free and remove the kobject represented by the superblock 'sb' from
- * the kobject cache list and free its kobject */
+/* Free and remove the kobject representing the superblock in the sysfs
+ * interface from the kobject cache list. */
 void rm_partition_kobj(struct super_block *sb);
 
-/* Free the entire cache */
+/* Calls an equivalent of rm_partition_cache() on each entry of the
+ * cache_list when ouichefs is unloaded from the kernel. */
 void rm_cache(void);
 
 #endif /* _OUICHEFS_H */
