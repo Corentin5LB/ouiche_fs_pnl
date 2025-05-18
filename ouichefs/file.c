@@ -404,6 +404,7 @@ ssize_t ouichefs_file_write(struct file *file, const char __user *buf, size_t co
  **/
 ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t count, loff_t *pos)
 {
+	pr_info("pos = %llu",*pos);
 	size_t retval = 0;
 	int err = 0;
 	
@@ -443,10 +444,10 @@ ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t c
 			       (count - retval));
 
 		/* Copy from user space */
-		pr_debug("SLICE NO : %u\n", ouichefs_slice_sno(slice));
+		pr_info("SLICE NO : %u\n", ouichefs_slice_sno(slice));
 		err = copy_from_user(&(((char *) bh_data->b_data)[(ouichefs_slice_sno(slice) + 1) * 128 + start]),
 				     &(buf[retval]), nb_bytes);
-		pr_debug("start : %lu, count : %lu, nb_bytes : %lu"
+		pr_info("start : %lu, count : %lu, nb_bytes : %lu"
 			 ", err : %d, retval : %lu\n",
 			 start, count, nb_bytes, err, retval);
 
@@ -469,7 +470,7 @@ ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t c
 	/* Update the file size and total data size if necessary */
 	sb_info->total_data_size += (*pos > inode->i_size)?(*pos - inode->i_size):0;
 	inode->i_size = max(inode->i_size, *pos);
-	
+	pr_info("end pos = %llu",*pos);
 	pr_debug("total write %lu\n", retval);
 	return retval;
 }
@@ -493,7 +494,7 @@ long display_block(struct file *f)
 	int ret = 0;
 
 	/* Check if the file is using the slice system */
-	if (inode->i_blocks != 0) {
+	if (inode->i_blocks != 1) {
 		pr_info("File is not using slices to store data\n");
 		return -EINVAL;
 	}
@@ -523,7 +524,7 @@ long display_block(struct file *f)
 		 * 32 lines * 128 ASCII characters, 1 line = 1 slice */
 		pr_info("Showing content of block number %u\n", bno);
 		for (int k = 0; k < 32; k++) {
-			pr_info("%128pE\n", (bh_data->b_data + (128*i)));
+			pr_info("%128pE\n", (bh_data->b_data + (128*k)));
 		}
 		
 		brelse(bh_data);
