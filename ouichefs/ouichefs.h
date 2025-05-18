@@ -77,6 +77,9 @@ struct ouichefs_sb_info {
 	uint32_t nr_free_inodes; /* Number of free inodes */
 	uint32_t nr_free_blocks; /* Number of free blocks */
 	uint64_t nr_free_slices; /* Number of free slices */
+
+	uint32_t nr_small_files; /* Number of small files */
+	uint64_t total_data_size; /* Total number of used bytes */
 	
         uint32_t list_free_sliced_blocks; /* In-memory next partialy filled block */
 
