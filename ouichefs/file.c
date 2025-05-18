@@ -502,19 +502,18 @@ ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t c
 
 /**
  * ioctl() command of request number DISPLAY_BLOCK used to display the 
- * entire blocks which contains the slices of a 'small' file
+ * entire blocks which contains the unique slice of a 'small' file
  * @f: pointer to the file we want to display the blocks
  *
  * @return: 0 on success
- * If there is two slices on the same block, the block is printed twice */
+ * This function works only for files smaller than 128 bytes */
 long display_block(struct file *f)
 {
 	struct inode *inode = f->f_inode;
-	struct ouichefs_inode_info *i_info = OUICHEFS_INODE(inode);
 	struct super_block *sb = inode->i_sb;
-	struct ouichefs_file_index_block *index;
-	struct buffer_head *bh_index, *bh_data;
+	struct buffer_head *bh_data;
 	uint32_t bno;
+	slice_t slice;
 	int ret = 0;
 
 	/* Check if the file is using the slice system */
@@ -523,51 +522,101 @@ long display_block(struct file *f)
 		return -EINVAL;
 	}
 
-	/* Fetch index block from disk */
-	bh_index = sb_bread(sb, i_info->index_block);
-	if (!bh_index)
-		return -EIO;
-	index = BH_INDEX(bh_index);
-
-	pr_info("nb slices : %u\n", index->nr_slice);
-	/* Go through every slice used by the file */
-	for (int i = 0, j = 0; i < OUICHEFS_FILE_MAX_SLICES && j < index->nr_slice; i++) {
-		//pr_info("slice id : %d, slice bno : %u, slice sno %u\n", i, ouichefs_slice_bno(index->slices[i]), ouichefs_slice_sno(index->slices[i]));
-		
-		/* Check if the slice is allocated */
-		if (index->slices[i] == 0)
-			continue;
-
-		/* Get the block where the i-th slice is stored */
-		bno = ouichefs_slice_bno(index->slices[i]);
-		bh_data = sb_bread(sb, bno);
-		if (!bh_data) {
-			pr_err("IO ERROR BLOCK %u\n", bno);
-			ret = -EIO;
-			goto brelse;
-		}
-
-		/* Print the whole block content (escape special characters)
-		 * 32 lines * 128 ASCII characters, 1 line = 1 slice */
-		pr_info("Showing content of block number %u\n", bno);
-		for (int k = 0; k < 32; k++) {
-			pr_info("%128pE\n", (bh_data->b_data + (128*k)));
-		}
-		
-		brelse(bh_data);
-		j++;
+	ret = ouichefs_file_get_slice(inode, 0, &slice, 0);
+	if (ret != 0) {
+		pr_err("probleme\n");
+		return ret;
 	}
 
+	bno = ouichefs_slice_bno(slice);
+	bh_data = sb_bread(sb, bno);
+	if (!bh_data) {
+		pr_err("IO ERROR BLOCK %u\n", bno);
+		ret = -EIO;
+		goto brelse;
+	}
+
+	/* Print the whole block content (escape special characters)
+	* 32 lines * 128 ASCII characters, 1 line = 1 slice */
+	pr_info("Showing content of block number %u\n", bno);
+	for (int k = 0; k < 32; k++) {
+		pr_info("%128pE\n", (bh_data->b_data + (128*k)));
+	}
+	
+	brelse(bh_data);
 brelse:
-	brelse(bh_index);
 	return ret;
 }
+
+/**
+ * ioctl() command of request number DISPLAY_BLOCK used to display the 
+ * entire blocks which contains the slices of a 'small' file
+ * @f: pointer to the file we want to display the blocks
+ *
+ * @return: 0 on success
+ * If there is two slices on the same block, the block is printed twice */
+ long display_file(struct file *f)
+ {
+	 struct inode *inode = f->f_inode;
+	 struct ouichefs_inode_info *i_info = OUICHEFS_INODE(inode);
+	 struct super_block *sb = inode->i_sb;
+	 struct ouichefs_file_index_block *index;
+	 struct buffer_head *bh_index, *bh_data;
+	 uint32_t bno;
+	 int ret = 0;
+ 
+	 /* Check if the file is using the slice system */
+	 if (inode->i_blocks != 1) {
+		 pr_info("File is not using slices to store data\n");
+		 return -EINVAL;
+	 }
+ 
+	 /* Fetch index block from disk */
+	 bh_index = sb_bread(sb, i_info->index_block);
+	 if (!bh_index)
+		 return -EIO;
+	 index = BH_INDEX(bh_index);
+ 
+	 pr_info("nb slices : %u\n", index->nr_slice);
+	 /* Go through every slice used by the file */
+	 for (int i = 0, j = 0; i < OUICHEFS_FILE_MAX_SLICES && j < index->nr_slice; i++) {
+		 //pr_info("slice id : %d, slice bno : %u, slice sno %u\n", i, ouichefs_slice_bno(index->slices[i]), ouichefs_slice_sno(index->slices[i]));
+		 
+		 /* Check if the slice is allocated */
+		 if (index->slices[i] == 0)
+			 continue;
+ 
+		 /* Get the block where the i-th slice is stored */
+		 bno = ouichefs_slice_bno(index->slices[i]);
+		 bh_data = sb_bread(sb, bno);
+		 if (!bh_data) {
+			 pr_err("IO ERROR BLOCK %u\n", bno);
+			 ret = -EIO;
+			 goto brelse;
+		 }
+ 
+		 /* Print the whole block content (escape special characters)
+		  * 32 lines * 128 ASCII characters, 1 line = 1 slice */
+		 pr_info("Showing content of block number %u\n", bno);
+		 for (int k = 0; k < 32; k++) {
+			 pr_info("%128pE\n", (bh_data->b_data + (128*k)));
+		 }
+		 
+		 brelse(bh_data);
+		 j++;
+	 }
+ 
+ brelse:
+	 brelse(bh_index);
+	 return ret;
+ }
 
 
 long ouichefs_ioctl(struct file *f, unsigned int nr, unsigned long arg)
 {
 	switch (nr) {
 		case DISPLAY_BLOCK: return display_block(f);
+		case DISPLAY_FILE: return display_file(f);
 		default: return -1;
 	}
 }

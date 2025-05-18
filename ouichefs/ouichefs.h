@@ -230,8 +230,8 @@ int ouichefs_large_file_to_small(struct inode *inode);
 
 
 /* IO control to display all the blocks containing the slices of a file */
-#define DISPLAY_BLOCK _IO(0x88, 'D')
-
+#define DISPLAY_BLOCK _IO(0x88, 'B')
+#define DISPLAY_FILE _IO(0x88, 'F')
 
 
 /*******************************************************************************
