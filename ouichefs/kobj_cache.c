@@ -88,13 +88,15 @@ static ssize_t files_show(struct kobject *partition,
 static ssize_t small_files_show(struct kobject *partition,
 				struct kobj_attribute *attr, char *buf)
 {
-	return snprintf(buf, 16, "SMALLFILES\n");
+	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(get_sb_from_kobj(partition));
+	return snprintf(buf, 16, "%u\n",sb_info->nr_small_files);
 }
 
 static ssize_t total_data_size_show(struct kobject *partition,
 				    struct kobj_attribute *attr, char *buf)
 {
-	return snprintf(buf, 32, "TOTALDATASIZE\n");
+	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(get_sb_from_kobj(partition));
+	return snprintf(buf, 32, "%llu\n",sb_info->total_data_size);
 }
 
 static ssize_t total_used_size_show(struct kobject *partition,
@@ -109,11 +111,12 @@ static ssize_t total_used_size_show(struct kobject *partition,
 static ssize_t efficiency_show(struct kobject *partition,
 			       struct kobj_attribute *attr, char *buf)
 {
-	//uint64_t used_size = ((sb_info->nr_blocks - sb_info->nr_free_blocks) * OUICHEFS_BLOCK_SIZE)
-	//		     + (sb_info->nr_free_slices * SLICE_SIZE);
+	uint64_t used_size = ((sb_info->nr_blocks - sb_info->nr_free_blocks) * OUICHEFS_BLOCK_SIZE)
+			     + (sb_info->nr_free_slices * SLICE_SIZE);
 
-	//uint32_t efficiency = (count * 100) / used_size;
-	return snprintf(buf, 32,"EFFICIENCY\n");
+
+	uint64_t efficiency = (sb_info->total_data_size * 100) / used_size;
+	return snprintf(buf, 32,"%llu\n",efficiency);
 }
 
 
