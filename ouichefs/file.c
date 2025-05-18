@@ -231,9 +231,7 @@ static int ouichefs_open(struct inode *inode, struct file *file) {
 					continue;
 				ouichefs_free_slice(sb, index->slices[i]);
 				j++;
-				index->slices[i] = 0;
 			}
-			index->nr_slice = 0;
 		} else {
 			uint32_t j;
 			/* Parse blocks, clean and liberate them */
@@ -248,13 +246,12 @@ static int ouichefs_open(struct inode *inode, struct file *file) {
 				mark_buffer_dirty(bh2);
 				brelse(bh2);
 				put_block(sbi, index->blocks[i]);
-				index->blocks[i] = 0;
 			}
 		}
 		inode->i_size = 0;
 		inode->i_blocks = 1;
 
-		
+		memset(bh_index->b_data, 0, OUICHEFS_BLOCK_SIZE);
 		mark_buffer_dirty(bh_index);
 		sync_dirty_buffer(bh_index);
 		brelse(bh_index);
@@ -532,8 +529,11 @@ long display_block(struct file *f)
 		return -EIO;
 	index = BH_INDEX(bh_index);
 
+	pr_info("nb slices : %u\n", index->nr_slice);
 	/* Go through every slice used by the file */
-	for (int i = 0, j = 0; (i < (OUICHEFS_BLOCK_SIZE >> 2) - 1) && j < index->nr_slice; i++) {
+	for (int i = 0, j = 0; i < OUICHEFS_FILE_MAX_SLICES && j < index->nr_slice; i++) {
+		//pr_info("slice id : %d, slice bno : %u, slice sno %u\n", i, ouichefs_slice_bno(index->slices[i]), ouichefs_slice_sno(index->slices[i]));
+		
 		/* Check if the slice is allocated */
 		if (index->slices[i] == 0)
 			continue;
