@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * ouiche_fs - a simple educational filesystem for Linux
- *
- * Copyright (C) 2018 Redha Gouicem <redha.gouicem@lip6.fr>
- *
  * modified to add slice functionalities
  *
  * Copyright (C) 2025 Guillaume Regnault <guillaume.regnault@etu.sorbonne-univesite.fr>
