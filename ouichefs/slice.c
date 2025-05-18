@@ -184,6 +184,8 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated)
 		f_meta->sl_magic = SLICE_MAGIC;
 		f_meta->sl_bitmap = 0xFFFFFFFF;
 		f_meta->sl_next_block = 0;
+		f_meta->sl_prev_block = 0;
+		sb_info->list_free_sliced_blocks = bno;
 		f_meta->sl_nr_free_slice = 31;
 	} else {
 		/* Get the block from the disk */
