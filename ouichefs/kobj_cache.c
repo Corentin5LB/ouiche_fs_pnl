@@ -185,7 +185,6 @@ static struct attribute_group attr_grp = { .attrs = attrs, };
 struct kobj_cache *mk_partition_kobj(struct super_block *sb,
 				     const char *dev_name)
 {
-	int err = -ENOMEM;
 	/* Creation of the cache object */
 	struct kobj_cache *kobj_cache_entry = kmalloc(sizeof(struct kobj_cache),GFP_KERNEL);
 	if (kobj_cache_entry == NULL) {
@@ -200,8 +199,7 @@ struct kobj_cache *mk_partition_kobj(struct super_block *sb,
 		pr_err("kobject_create_and_add() failed\n");
 		goto err_create;
 	}
-	err = sysfs_create_group(kobj_cache_entry->kobj, &attr_grp);
-	if (err != 0) {
+	if (sysfs_create_group(kobj_cache_entry->kobj, &attr_grp) != 0) {
 		pr_err("sysfs_create_groupe() failed\n");
 		goto err_group;
 	}
@@ -215,7 +213,7 @@ err_group:
 err_create:
 	kfree(kobj_cache_entry);
 err_kmalloc:
-	return ERR_PTR(err);
+	return NULL;
 }
 
 

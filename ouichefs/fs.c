@@ -38,7 +38,8 @@ struct dentry *ouichefs_mount(struct file_system_type *fs_type, int flags,
 		pr_info("'%s' mount success\n", dev_name);
 
 	if (mk_partition_kobj(dentry->d_sb,dev_name) == NULL) {
-		/* gestion d'erreur */
+		/* gestion d'erruer */
+		return NULL;
 	}
 
 	return dentry;
@@ -82,7 +83,7 @@ static int __init ouichefs_init(void)
 
 	/* Initialization of the sysfs interface and the kobject list*/
 	ouichefs_kobj = kobject_create_and_add("ouichefs",NULL);
-	if (IS_ERR(ouichefs_kobj)) {
+	if (ouichefs_kobj == NULL) {
 		/* faire la gestion d'erreur */
 		pr_err("kobject_create_and_add() failed\n");
 	}
