@@ -74,14 +74,14 @@ static int __init ouichefs_init(void)
 		goto err_inode;
 	}
 
-	/* Initialization of the cache_list */
-	INIT_LIST_HEAD(&kobj_cache_list);
+	/* Initialization of the sysfs interface and the kobject list*/
 	ouichefs_kobj = kobject_create_and_add("ouichefs",NULL);
 	if (IS_ERR(ouichefs_kobj)) {
 		/* faire la gestion d'erreur */
 		pr_err("kobject_create_and_add() failed\n");
 	}
 
+	INIT_LIST_HEAD(&kobj_cache_list);
 
 	pr_info("module loaded\n");
 	return 0;
@@ -102,6 +102,7 @@ static void __exit ouichefs_exit(void)
 
 	ouichefs_destroy_inode_cache();
 
+	/* Destroy the sysfs interface and the kobject list */
 	rm_cache();
 	kobject_put(ouichefs_kobj);
 

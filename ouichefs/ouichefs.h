@@ -148,7 +148,7 @@ extern const struct address_space_operations ouichefs_aops;
 
 /* Structure representing the metadatas of a sliced block
  * which are located in the first slice of the block */
-struct ouichefs_file_metadata {
+struct ouichefs_slice_metadata {
 	uint32_t sl_magic; /* Magic number, in case of corruption */
 	
 	uint32_t sl_bitmap; /* Bitmap of used/unused slices in the block */
@@ -214,7 +214,7 @@ int ouichefs_large_file_to_small(struct inode *inode);
 #define BH_INDEX(buffer_head) \
 	((struct ouichefs_file_index_block *) (buffer_head)->b_data)
 #define BH_METADATA(buffer_head) \
-	((struct ouichefs_file_metadata *) (buffer_head)->b_data)
+	((struct ouichefs_slice_metadata *) (buffer_head)->b_data)
 #define BH_SLICE_DATA(buffer_head, sno)		\
 	&(((char *) (buffer_head)->b_data)[SLICE_SIZE * (sno)])
 

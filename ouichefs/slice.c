@@ -1,5 +1,3 @@
-
-
 #define pr_fmt(fmt) "%s:%s: " fmt, KBUILD_MODNAME, __func__
 
 #include <linux/module.h>
@@ -12,7 +10,16 @@
 #include "ouichefs.h"
 #include "bitmap.h"
 
-/* */
+
+/**
+ * Get the slice number of the i-th slice of a file
+ * @inode: pointer to the file's inode structure
+ * @slice_id: index of the wanted slice within the file
+ * @slice_result: pointer to result, contains the slice number
+ *		  when the function returns (0 on failure)
+ * @create: if the slice is not allocated, 1 = create, 0 = don't create
+ *
+ * @return: 0 on success */
 int ouichefs_file_get_slice(struct inode *inode, uint32_t slice_id, slice_t *slice_result, int create)
 {
 	struct super_block *sb = inode->i_sb;
@@ -22,24 +29,19 @@ int ouichefs_file_get_slice(struct inode *inode, uint32_t slice_id, slice_t *sli
 	int ret = 0;
 	slice_t slice;
 
-	// Si le numéro de slice dépasse le nombre de slice disponible
+	/* if the slice number is greater than the number of possible slices */
 	if (slice_id > OUICHEFS_BLOCK_SIZE >> 2)
 		return -EFBIG;
 
-	// Lecture du bloc d'index
+	/* Get the index block of the file */
 	bh_index = sb_bread(sb, i_info->index_block);
 	if (!bh_index)
 		return -EIO;
 	index = BH_INDEX(bh_index);
 
-	// Test si le bloc est déjà alloué
-	if (index->blocks[slice_id] == 0) {
-		if (!create) {
-			ret = 0;
-			*slice_result = 0;
-			goto brelse_index;
-		}
-		// Alloue la slice
+	/* If the slice is not already allocated, allocate a new
+	 * slice for the file if the option create is enabled */
+	if (index->blocks[slice_id] == 0 && create) {
 		ret = ouichefs_alloc_slice(sb, &slice);
 		if (ret)
 			goto brelse_index;
@@ -48,24 +50,32 @@ int ouichefs_file_get_slice(struct inode *inode, uint32_t slice_id, slice_t *sli
 		mark_buffer_dirty(bh_index);
 		sync_dirty_buffer(bh_index);
 	}
-	// Rend le résultat
+
 	*slice_result = index->blocks[slice_id];
 
 brelse_index:
 	brelse(bh_index);
-	
 	return ret;
 }
 
-static int add_slice(struct super_block *sb, struct ouichefs_sb_info *sb_info, struct ouichefs_file_metadata *f_meta, int block_no)
+
+/**
+ * Add a sliced block in the list of partially filled blocks
+ * @sb: pointer to the superblock of the partition
+ * @f_meta: pointer to the 
+ * @block_no: id of the sliced block
+ *
+ * @return: 0 on success
+*/
+static int add_slice(struct super_block *sb, struct ouichefs_slice_metadata *f_meta, int block_no)
 {
-	int bno;
+	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
 	struct buffer_head *bh_other;
-	struct ouichefs_file_metadata *other_meta;
+	struct ouichefs_slice_metadata *other_meta;
+	int bno = sb_info->list_free_sliced_blocks;
 	int ret = 0;
 
-	/* Add link to first block in the list */
-	bno = sb_info->list_free_sliced_blocks;
+	/* */
 	if (bno) {
 		/* Fetch block metadata */
 		bh_other = sb_bread(sb, bno);
@@ -94,11 +104,11 @@ end:
 	return ret;
 }
 
-static int release_slice(struct super_block *sb, struct ouichefs_sb_info *sb_info, struct ouichefs_file_metadata *f_meta)
+static int release_slice(struct super_block *sb, struct ouichefs_sb_info *sb_info, struct ouichefs_slice_metadata *f_meta)
 {
 	int bno;
 	struct buffer_head *bh_other;
-	struct ouichefs_file_metadata *other_meta;
+	struct ouichefs_slice_metadata *other_meta;
 	int ret = 0;
 
 	/* Remove from previous block in the list */
@@ -160,7 +170,7 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated)
 {
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
 	struct buffer_head *bh_slice;
-	struct ouichefs_file_metadata *f_meta;
+	struct ouichefs_slice_metadata *f_meta;
 	unsigned long slice_nr = 0;
 	uint32_t bno = sb_info->list_free_sliced_blocks;
 	int ret = 0;
@@ -263,7 +273,7 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 {
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
 	struct buffer_head *bh_slice;
-	struct ouichefs_file_metadata *f_meta;
+	struct ouichefs_slice_metadata *f_meta;
 	int ret;
 
 	/* Get the block and slice index no */
@@ -315,7 +325,7 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 	if (f_meta->sl_nr_free_slice == 1) {
 
 		/* Add link */
-		int ret = add_slice(sb, sb_info, f_meta, bno);
+		int ret = add_slice(sb, f_meta, bno);
 		if (ret)
 			goto io_err;
 	}
