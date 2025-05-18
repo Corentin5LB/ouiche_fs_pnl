@@ -370,38 +370,42 @@ static int ouichefs_unlink(struct inode *dir, struct dentry *dentry)
 	file_block = BH_INDEX(bh);
 	if (S_ISDIR(inode->i_mode))
 		goto scrub;
-	/* Ajout */
-	int j = 0;
-	for (i = 0; i < inode->i_blocks - 1 && j < (OUICHEFS_BLOCK_SIZE >> 2) - 1; j++) {
-		char *block;
-
-		if (!file_block->blocks[j])
-			continue;
-
-		i++; // incrémente le compteur de vu de bloc
-		// Réinitialise les blocs
-		put_block(sbi, file_block->blocks[j]);
-		bh2 = sb_bread(sb, file_block->blocks[j]);
-		if (!bh2)
-			continue;
-		block = (char *)bh2->b_data;
-		memset(block, 0, OUICHEFS_BLOCK_SIZE);
-		mark_buffer_dirty(bh2);
-		brelse(bh2);
+	
+	// BEGIN ADD
+	/* Test whether the file is using slices or blocks */
+	if (inode->i_blocks == 1) {
+		int j;
+		/* Parse slices and liberate them */
+		for (i = 0, j = 0; i < OUICHEFS_FILE_MAX_SLICES && j < file_block->nr_slice; i++) {
+			if (file_block->slices[i] == 0)
+				continue;
+			ouichefs_free_slice(sb, file_block->slices[i]);
+			j++;
+		}
+	} else {
+		int j;
+		/* Parse blocks, clean and liberate them */
+		for (i = 0, j = 0; i < OUICHEFS_FILE_MAX_BLOCKS && j < inode->i_blocks; i++) {
+			if (file_block->blocks[i] == 0)
+				continue;
+			j++;
+			bh2 = sb_bread(sb, file_blocks[i]);
+			if (!bh2)
+				continue;
+			memset(bh2->b_data, 0, OUICHEFS_BLOCK_SIZE);
+			mark_buffer_dirty(bh2);
+			brelse(bh2);
+			put_block(sbi, file_block->blocks[i]);
+		}
 	}
-	// Nettoyer les slices
-	for (i = 0; i < file_block->nr_slice && j < (OUICHEFS_BLOCK_SIZE >> 2) - 1; j++) {
-		if (!file_block->slices[j]) // Ne devrais pas arrivé si on a garder le compte
-			continue;
-		i++; // incrémente le compteur de vu de slice
-		ouichefs_free_slice(sb, file_block->slices[j]);
-	}
 
+	/* Reduce small file number if file is one of them */
 	if (inode->i_size <= 128)
 		sbi->nr_small_files--;
-	sbi->total_data_size -= inode->i_size;
 	
-	/* FIN Ajout */
+	sbi->total_data_size -= inode->i_size;
+	// END ADD
+	
 scrub:
 	/* Scrub index block */
 	memset(file_block, 0, OUICHEFS_BLOCK_SIZE);

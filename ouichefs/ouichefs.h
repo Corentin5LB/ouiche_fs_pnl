@@ -104,13 +104,16 @@ struct ouichefs_sb_info {
 	unsigned long *bfree_bitmap; /* In-memory free blocks bitmap */
 };
 
+#define OUICHEFS_FILE_MAX_BLOCKS (OUICHEFS_BLOCK_SIZE >> 2)
+#define OUICHEFS_FILE_MAX_SLICES (OUICHEFS_BLOCK_SIZE >> 2) - 1
+
 struct ouichefs_file_index_block {
 	/* A file is either made of multiple slices or multiple blocks */
 	union {
-		uint32_t blocks[(OUICHEFS_BLOCK_SIZE >> 2)]; /* List of blocks in the file */
+		uint32_t blocks[OUICHEFS_FILE_MAX_BLOCKS]; /* List of blocks in the file */
 		struct {
 			uint32_t nr_slice; /* Number of slices in the file */
-			slice_t  slices[(OUICHEFS_BLOCK_SIZE >> 2) - 1]; /* List of slices in the file */
+			slice_t  slices[OUICHEFS_FILE_MAX_SLICES]; /* List of slices in the file */
 		};
 	};
 };
