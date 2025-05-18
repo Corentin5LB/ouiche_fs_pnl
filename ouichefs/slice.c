@@ -100,7 +100,7 @@ static int add_slice(struct super_block *sb, struct ouichefs_slice_metadata *f_m
 		}
 		/* Link the block with the previous one */
 		other_meta->sl_prev_block = block_no;
-		/* Synchronize block with the disk */
+		/* Synchronize block */
 		mark_buffer_dirty(bh_other);
 		sync_dirty_buffer(bh_other);
 		brelse(bh_other);
@@ -113,15 +113,17 @@ static int add_slice(struct super_block *sb, struct ouichefs_slice_metadata *f_m
 	return 0;
 }
 
+
 /**
- * 
- *
- *
+ * Remove the sliced block from the list of partially filled block
+ * @sb: pointer to the superblock of the partition
+ * @f_meta: pointer to the metadata of the sliced block
  *
  * @return: 0 on success
  */
-static int release_slice(struct super_block *sb, struct ouichefs_sb_info *sb_info, struct ouichefs_slice_metadata *f_meta)
+static int release_slice(struct super_block *sb, struct ouichefs_slice_metadata *f_meta)
 {
+	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
 	struct buffer_head *bh_other;
 	struct ouichefs_slice_metadata *other_meta;
 	int bno;
@@ -130,7 +132,7 @@ static int release_slice(struct super_block *sb, struct ouichefs_sb_info *sb_inf
 	/* Remove from previous block in the list */
 	bno = f_meta->sl_prev_block;
 	if (bno) {
-		/* Fetch block metadata */
+		/* Fetch next block metadata */
 		bh_other = sb_bread(sb, bno);
 		if (!bh_other) {
 			ret = -EIO;
@@ -142,7 +144,7 @@ static int release_slice(struct super_block *sb, struct ouichefs_sb_info *sb_inf
 			ret = -EIO;
 			goto next;
 		}
-		/* Remove link */
+		/* Remove the link */
 		other_meta->sl_next_block = f_meta->sl_next_block;
 		/* Synchronize block */
 		mark_buffer_dirty(bh_other);
@@ -156,7 +158,7 @@ next:
 	/* Remove from next block in the list */
 	bno = f_meta->sl_next_block;
 	if (bno) {
-		/* Fetch block metadata */
+		/* Fetch next block metadata */
 		bh_other = sb_bread(sb, bno);
 		if (!bh_other) {
 			ret = -EIO;
@@ -168,7 +170,7 @@ next:
 			ret = -EIO;
 			goto end;
 		}
-		/* Remove link */
+		/* Remove the link */
 		other_meta->sl_prev_block = f_meta->sl_prev_block;
 		/* Synchronize block */
 		mark_buffer_dirty(bh_other);
@@ -180,19 +182,25 @@ end:
 }
 
 
-
-
+/**
+ * Allocate a new slice from the sliced blocks
+ * @sb: pointer to the superblock of the partition
+ * @allocated: pointer to the slice_t which contains the newly allocated
+ *	       slice after the end of the function
+ *
+ * @return: 0 on success
+ */
 int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated)
 {
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
 	struct buffer_head *bh_slice;
 	struct ouichefs_slice_metadata *f_meta;
-	unsigned long slice_nr = 0;
 	uint32_t bno = sb_info->list_free_sliced_blocks;
+	unsigned long slice_nr = 0;
 	int ret = 0;
 
-	/* If there is no free slice, create a new sliced block from
-	 * a regular free block */
+	/* If there is no partially filled block, create a new
+	 * sliced block from a regular free block */
 	if (bno == 0) {
 		bno = get_free_block(sb_info);
 		if (!bno)
@@ -205,13 +213,13 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated)
 		
 		sb_info->nr_sliced_blocks++;
 		sb_info->nr_free_slices += 31;
+		sb_info->list_free_sliced_blocks = bno;
 		/* Instanciate the metadata of the newly sliced block */
 		f_meta = BH_METADATA(bh_slice);
 		f_meta->sl_magic = SLICE_MAGIC;
 		f_meta->sl_bitmap = 0xFFFFFFFF;
 		f_meta->sl_next_block = 0;
 		f_meta->sl_prev_block = 0;
-		sb_info->list_free_sliced_blocks = bno;
 		f_meta->sl_nr_free_slice = 31;
 	} else {
 		/* Get the block from the disk */
@@ -224,7 +232,7 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated)
 		 * free sliced block list and recall the function */
 		if (f_meta->sl_magic != SLICE_MAGIC) {
 			brelse(bh_slice);
-			// Ceci est causé par une corruption du disque. Irréversible.
+			// Caused by a disk corruption
 			sb_info->list_free_sliced_blocks = 0;
 			return ouichefs_alloc_slice(sb, allocated);
 		}
@@ -233,10 +241,10 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated)
 	/* Tests whether or not the sliced block is already full
 	 * this is not supposed to happen */
 	if (f_meta->sl_nr_free_slice == 0) {
-		pr_err("The slice block is allready full");
+		pr_err("The slice block is already full\n");
 
-		/* Remove link */
-		ret = release_slice(sb, sb_info, f_meta);
+		/* Remove from the list of partially filled sliced blocks */
+		ret = release_slice(sb, f_meta);
 		if (ret) {
 			brelse(bh_slice);
 			return ret;
@@ -250,29 +258,25 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated)
 		return ouichefs_alloc_slice(sb, allocated);
 	}
 
-	// Récupère une slice
+	/* Get the first free slice of the sliced block */
 	slice_nr = find_first_bit((unsigned long *)&(f_meta->sl_bitmap), 32);
-
-	// Rend les information de la slice (numéro de bloc + numéro de slice)
 	*allocated = ouichefs_to_slice(bno, slice_nr);
+	sb_info->nr_free_slices--;
 	
-
-	pr_info("alloue : %d [%ld : %d]\n", *allocated, slice_nr, bno);
+	pr_info("allocated : %d [%ld : %d]\n", *allocated, slice_nr, bno);
 
 	/* Update the sliced block metadatas */
-	sb_info->nr_free_slices--;
 	f_meta->sl_nr_free_slice--;
 	f_meta->sl_bitmap &= ~(1 << slice_nr);
 	/* Remove the sliced block from the free_list
 	 * if there is no slice left */
 	if (f_meta->sl_nr_free_slice == 0) {
-	        /* Remove link */
-		ret = release_slice(sb, sb_info, f_meta);
+		ret = release_slice(sb, f_meta);
 		if (ret) {
 			brelse(bh_slice);
 			return ret;
 		}
-		release_slice(sb, sb_info, f_meta);
+		release_slice(sb, f_meta);
 
 		sb_info->nr_sliced_blocks--;
 	}
@@ -284,13 +288,19 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated)
 	return 0;
 }
 
-/* NOTE : Any corruption error is considered as and IO error */
+
+/**
+ * Free a previously allocated slice
+ * @sb: pointer to the superblock of the partition
+ * @allocated: index of the slice in the partition
+ *
+ * @return: 0 on success
+ * NOTE : any corruption error is considered as an IO error */
 int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 {
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
 	struct buffer_head *bh_slice;
 	struct ouichefs_slice_metadata *f_meta;
-	int ret;
 
 	/* Get the block and slice index no */
 	int bno = ouichefs_slice_bno(slice);
@@ -302,7 +312,7 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 		goto io_err;
 	f_meta = BH_METADATA(bh_slice);
 
-	/* Tests if the block is a sliced block or a regular block */
+	/* Tests if the sliced block is corrupted */
 	if (f_meta->sl_magic != SLICE_MAGIC) {
 		pr_err("Possible corruption du disque\n");
 		goto io_err_brelse;
@@ -310,10 +320,10 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 	
 	/* Tests if there is no slice to free */
 	if (f_meta->sl_nr_free_slice == 31) {
-		pr_err("Aucune slice trouvé sur le bloc\n");
+		pr_err("No slice found on the block : the block will return to regular\n");
 
 		/* Remove link */
-	        release_slice(sb, sb_info, f_meta);
+	        release_slice(sb, f_meta);
 		
 		/* synchronize the block with the disk */
 		memset((char *)f_meta, 0 , OUICHEFS_BLOCK_SIZE);
@@ -327,36 +337,33 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 		goto io_err_brelse;
 	}
 
+	/* Tests if the slice is already free */
 	if (f_meta->sl_bitmap & (1 << slice_nr)) {
-		pr_err("La slice %d est déjà libre\n", slice_nr);
+		pr_err("Slice %d already free\n", slice_nr);
 		goto io_err_brelse;
 	}
 
 	/* Free the slice */
-	f_meta->sl_bitmap |= (1 << slice_nr);
-	f_meta->sl_nr_free_slice ++;
-
 	sb_info->nr_free_slices++;
-	/* Add the sliced block to the list of partially filled blocks */
-	if (f_meta->sl_nr_free_slice == 1) {
+	f_meta->sl_nr_free_slice++;
+	f_meta->sl_bitmap |= (1 << slice_nr);
 
-		/* Add link */
-		int ret = add_slice(sb, f_meta, bno);
-		if (ret)
+	/* Update the list of partially filled blocks */
+	if (f_meta->sl_nr_free_slice == 1) {
+		if (add_slice(sb, f_meta, bno))
 			goto io_err;
 	}
 
-
-
-	/* "unslice" the block if it contains no small file */
+	/* If the block is entirely free (contains no small file)
+	 * turn the sliced block back to a regular block */
 	if (f_meta->sl_nr_free_slice == 31) {
 		sb_info->nr_free_slices -= 31;
 		sb_info->nr_sliced_blocks--;
 
 		/* Remove link */
-		ret = release_slice(sb, sb_info, f_meta);
+		release_slice(sb, f_meta);
 		
-	        /* Synchornise block */
+		/* synchronize the block with the disk */
 		memset((char *)f_meta, 0 , OUICHEFS_BLOCK_SIZE);
 		mark_buffer_dirty(bh_slice);
 		sync_dirty_buffer(bh_slice);
@@ -365,7 +372,7 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 	        /* Free the block */
 		put_block(sb_info, bno);
 	} else {
-		// Remet le bloc en disque
+		/* synchronize the block with the disk */
 		mark_buffer_dirty(bh_slice);
 		sync_dirty_buffer(bh_slice);
 		brelse(bh_slice);

@@ -30,16 +30,20 @@ struct dentry *ouichefs_mount(struct file_system_type *fs_type, int flags,
 {
 	struct dentry *dentry = NULL;
 
+	/* If the sysfs interface initialization fail, the attributes
+	 * can't be read from /sys/ouichefs/<partition> and the partition
+	 * is not mounted */
+	 if (mk_partition_kobj(dentry->d_sb,dev_name) == NULL) {
+		pr_err("sysfs interface failed for %s\n", dev_name);
+		return NULL;
+	}
+
 	dentry =
 		mount_bdev(fs_type, flags, dev_name, data, ouichefs_fill_super);
 	if (IS_ERR(dentry))
 		pr_err("'%s' mount failure\n", dev_name);
 	else
 		pr_info("'%s' mount success\n", dev_name);
-
-	if (mk_partition_kobj(dentry->d_sb,dev_name) == NULL) {
-		/* gestion d'erreur */
-	}
 
 	return dentry;
 }
@@ -82,7 +86,7 @@ static int __init ouichefs_init(void)
 
 	/* Initialization of the sysfs interface and the kobject list*/
 	ouichefs_kobj = kobject_create_and_add("ouichefs",NULL);
-	if (IS_ERR(ouichefs_kobj)) {
+	if (ouichefs_kobj == NULL) {
 		/* faire la gestion d'erreur */
 		pr_err("kobject_create_and_add() failed\n");
 	}
