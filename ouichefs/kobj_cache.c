@@ -6,12 +6,20 @@
 #include "ouichefs.h"
 
 
-/* defined as externvar in kobj_cache.h */
+/* kobject parent of the partition kobjects : /sys/ouichefs/ */
 struct kobject *ouichefs_kobj;
+/* List of each kobject representing a ouichefs mounted partition 
+ * used to get the superblock structure from the kobject and vice-versa */
 struct list_head kobj_cache_list;
 
 
-/* Returns the superblock linked to the given kobject from the cache */
+/**
+ * Get the superblock structure associated with the /sys/ouichefs
+ * directory from the cache of kobject 
+ * @kobj: pointer to the kobject /sys/ouichefs/<partition>
+ *
+ * @return : pointer to the superblock described by 'kobj' or NULL
+ *	     if the given kobject is not in the cache */
 static inline struct super_block *get_sb_from_kobj(struct kobject *kobj)
 {
 	struct kobj_cache *cursor;
@@ -22,7 +30,15 @@ static inline struct super_block *get_sb_from_kobj(struct kobject *kobj)
 	return NULL;
 }
 
+
 /* Returns the cache structure linked to the given superblock from the cache */
+/**
+ * Get the cache structure linked to the given superblock from the cache
+ * of kobject in /sys/ouichefs/
+ * @sb: pointer to the superblock
+ *
+ * @return: Cache structure containing the superblock 'sb', or NULL if
+ *	    the superblock has no kobject associated */
 static inline struct kobj_cache *get_cache_from_sb(struct super_block *sb)
 {
 	struct kobj_cache *cursor;
@@ -45,7 +61,6 @@ static inline struct kobj_cache *get_cache_from_sb(struct super_block *sb)
  *	total_data_size : sum of data size in the vfs (in bytes)
  *	total_used_size : sum of used block size (in bytes)
  *	efficiency : ratio % between total_data_size and total_used_size */
-
 
 static ssize_t free_blocks_show(struct kobject *partition,
 				struct kobj_attribute *attr, char *buf)
@@ -117,10 +132,6 @@ static ssize_t efficiency_show(struct kobject *partition,
 	return snprintf(buf, 32,"%llu.%llu\n",efficiency/100,efficiency%100);
 }
 
-
-/* __ATTR(name, rights, &read(), NULL) */
-
-/* verifier si on peut pas simplifier plutot que de faire 2 fois des trucs la */
 static struct kobj_attribute
 	free_blocks = __ATTR(free_blocks,0400,free_blocks_show,NULL),
 	use_blocks = __ATTR(use_blocks,0400,use_blocks_show,NULL),
@@ -147,16 +158,19 @@ static struct attribute *attrs[] = {
 	&efficiency.attr,
 	NULL,
 };
+
+/* Attribute group used to create the files in each /sys/ouichefs/<partition>
+ * directory. Each file shows data from the superblock of the partition */
 static struct attribute_group attr_grp = { .attrs = attrs, };
 
 
 /**
  * Instanciate a new kobject in /sys/ouichefs/ representing a 
  * partition and add it to the kobject list of ouichefs
- * @sb : pointer to the super_block of the partition
- * @dev_name : name of the partition
+ * @sb: pointer to the super_block of the partition
+ * @dev_name: name of the partition
  
- * @return : kobj_cache containing the newly allocated kobject */
+ * @return: kobj_cache containing the newly allocated kobject */
 struct kobj_cache *mk_partition_kobj(struct super_block *sb,
 				     const char *dev_name)
 {
@@ -197,9 +211,9 @@ err_kmalloc:
 /**
  * Free and remove the kobject representing the superblock in the sysfs
  * interface from the kobject cache list.
- * @sb : pointer to the super_block
+ * @sb: pointer to the super_block
  *
- * Note : does not have any side-effect on the superblock */
+ * Note: does not have any side-effect on the superblock */
 void rm_partition_kobj(struct super_block *sb)
 {
 	struct kobj_cache *partition_kobj = get_cache_from_sb(sb);
@@ -211,6 +225,7 @@ void rm_partition_kobj(struct super_block *sb)
 	list_del(&partition_kobj->cache);
 	kfree(partition_kobj);
 }
+
 
 /**
  * Calls an equivalent of rm_partition_cache() on each entry of the
