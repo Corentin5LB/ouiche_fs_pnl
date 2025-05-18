@@ -439,6 +439,8 @@ ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t c
 		retval += nb_bytes;
 		*pos += nb_bytes;
 	}
+	// MAJ du total data
+	sb_info += (*pos > inode->i_size)?(*pos - inode->i_size):0; 
 	
 	// MAJ de la taille du fichier
 	inode->i_size = max(inode->i_size, *pos);
