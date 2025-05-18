@@ -287,6 +287,9 @@ static int ouichefs_create(struct mnt_idmap *idmap, struct inode *dir,
 	/* setup dentry */
 	d_instantiate(dentry, inode);
 
+	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(sb);
+	if (S_ISREG(mode))
+		sb_info->nr_small_files++;
 	return 0;
 
 iput:
@@ -386,6 +389,11 @@ static int ouichefs_unlink(struct inode *dir, struct dentry *dentry)
 		i++; // incrémente le compteur de vu de slice
 		ouichefs_free_slice(sb, file_block->slices[j]);
 	}
+
+	if (inode->i_size <= 128)
+		sbi->nr_small_files--;
+	sbi->total_data_size -= inode->i_size;
+	
 	/* FIN Ajout */
 scrub:
 	/* Scrub index block */

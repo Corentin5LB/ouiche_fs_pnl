@@ -111,10 +111,9 @@ static ssize_t total_used_size_show(struct kobject *partition,
 static ssize_t efficiency_show(struct kobject *partition,
 			       struct kobj_attribute *attr, char *buf)
 {
+	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(get_sb_from_kobj(partition));
 	uint64_t used_size = ((sb_info->nr_blocks - sb_info->nr_free_blocks) * OUICHEFS_BLOCK_SIZE)
 			     + (sb_info->nr_free_slices * SLICE_SIZE);
-
-
 	uint64_t efficiency = (sb_info->total_data_size * 100) / used_size;
 	return snprintf(buf, 32,"%llu\n",efficiency);
 }
