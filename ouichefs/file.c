@@ -12,7 +12,6 @@
 #include <linux/fs.h>
 #include <linux/buffer_head.h>
 #include <linux/mpage.h>
-#include <linux/string.h>
 #include <linux/uio.h>
 
 #include "ouichefs.h"
@@ -456,7 +455,6 @@ long display_block(struct file *f)
 {
 	int err;
 	struct inode *ino = f->f_inode;
-	char slice_data[129];
 
 	/* Only used for "small files" : size under 128o */
 	int i = 0;
@@ -484,12 +482,9 @@ long display_block(struct file *f)
 		}
 	
 		pr_info("AFFICHAGE DU CONTENU DU BLOC NUMERO %u\n",bno);
-		slice_data[128] = '\0';
 		for (int i = 0; i < 32; i++) {
-			memcpy(slice_data, (bh_data->b_data + (128*i)), 128);
 			/* print the string with the special characters */
-			// a tester, s'il faut rajouter des options comme ESCAPE NULL
-			pr_info("%128pE\n",(void *) slice_data);
+			pr_info("%128pE\n", (bh_data->b_data + (128*i)));
 		}
 		i++;
 		err = ouichefs_file_get_slice(ino, i, &slice, 0);
