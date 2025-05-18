@@ -64,7 +64,8 @@ static inline struct kobj_cache *get_cache_from_sb(struct super_block *sb)
  * interface with :
  *	free_blocks : number of free blocks
  *	used_blocks : number of used blocks (sliced or not)
- *	sliced_blocks : number of partially filled blocks
+ *	sliced_blocks : number of partially filled blocks (does not count the
+			full sliced_blocks)
  *	total_free_slices : total number of free slices (from sliced blocks)
  *	files : total number of files
  *	small_files : total number of files smaller than 128 bytes
