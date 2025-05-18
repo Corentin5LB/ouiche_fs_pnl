@@ -230,8 +230,12 @@ static int ouichefs_open(struct inode *inode, struct file *file) {
 	return 0;
 }
 
-/* Modification à partir d'ICI */
 
+/**
+ * Read function with direct IO read.
+ *
+ * Note : only handles files with blocks.
+ **/
 ssize_t ouichefs_file_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 {	
 	// On demande directement du disque
@@ -242,11 +246,12 @@ ssize_t ouichefs_file_read(struct file *file, char __user *buf, size_t count, lo
 
 	pr_debug("pos : %lld; count %ld; file size : %lld\n\n", *pos, count, inode->i_size);
 
+	/* Test if the pointer is out of bounds */
 	if (inode->i_size <= *pos)
 		return 0;
-	
+
 	while(retval < count && *pos < inode->i_size) {
-		struct buffer_head bh_block = {0, }, *bh_data;
+		struct buffer_head bh_block, *bh_data;
 		size_t start, nb_bytes;
 		sector_t file_block_id;
 		bh_block.b_blocknr = 0;
@@ -263,7 +268,8 @@ ssize_t ouichefs_file_read(struct file *file, char __user *buf, size_t count, lo
 		nb_bytes = min((size_t) (inode->i_size - *pos),
 			       (size_t) min((OUICHEFS_BLOCK_SIZE - start),
 					    (count - retval)));
-		/* See block chosen is allocated, if not put 0 in */
+		
+		/* Check block chosen is allocated, if not put 0 in */
 		if (bh_block.b_blocknr == 0) {
 			nb_bytes = min((size_t) (inode->i_size - *pos),
 				       (size_t) min((OUICHEFS_BLOCK_SIZE - start),
@@ -271,6 +277,8 @@ ssize_t ouichefs_file_read(struct file *file, char __user *buf, size_t count, lo
 			char z_buf[128];
 			memset(z_buf, 0, 128);
 			start = *pos % OUICHEFS_BLOCK_SIZE;
+			
+			/* Copy to user space in small segments due to stack restrictions */
 			for(int i = 0, j = 0; i < BLOCK_SIZE / 128 && j < nb_bytes; i++) {
 				err |= copy_to_user(&buf[retval + j], z_buf, min((size_t) 128, (size_t) (nb_bytes - j)));
 				j += 128;
@@ -282,14 +290,16 @@ ssize_t ouichefs_file_read(struct file *file, char __user *buf, size_t count, lo
 			pr_debug("b_id : %llu, b_no : %llu\n", file_block_id, bh_block.b_blocknr);
 			bh_data = sb_bread(inode->i_sb, bh_block.b_blocknr);
 			if (!bh_data || IS_ERR(bh_data)) {
-				pr_err("erreur lecture block numéro %llu\n", bh_block.b_blocknr);
+				pr_err("Read error on disk block number %llu\n", bh_block.b_blocknr);
 				return -EIO;
 			}
 			pr_debug("buffer size : %ld\n", bh_data->b_size);
 
+			/* Copy to user space */
 			err = copy_to_user(&buf[retval],
 					   &(bh_data->b_data[start]),
 					   nb_bytes);
+			
 			/* Free read block */
 			brelse(bh_data);
 		}
@@ -297,13 +307,12 @@ ssize_t ouichefs_file_read(struct file *file, char __user *buf, size_t count, lo
 			 ", err : %d, retval : %lu\n",
 			 start, count, nb_bytes, err, retval);
 
-		/* Error case */
+		/* Copy error case */
 		if (err) {
 			return -ENOMEM;
 		}
 
-		/* Incremente */
-		// Augmenter le nombre d'octets lu et la position dans le fichier
+		/* Increment the read counter and pointer */
 		retval += nb_bytes;
 		*pos += nb_bytes;
 		
@@ -312,9 +321,13 @@ ssize_t ouichefs_file_read(struct file *file, char __user *buf, size_t count, lo
 	return retval;
 }
 
+/**
+ * Write function with direct IO write.
+ *
+ * Note : only handles files with blocks.
+ **/
 ssize_t ouichefs_file_write(struct file *file, const char __user *buf, size_t count, loff_t *pos)
 {
-	// Écriture sur le disque directement
 	size_t retval = 0;
 	int err = 0;
 	
@@ -325,57 +338,64 @@ ssize_t ouichefs_file_write(struct file *file, const char __user *buf, size_t co
 		size_t start, nb_bytes;
 		sector_t file_block_id;
 
-		// Recherche du bloc à écrire
+	        /* Search block to write */
 		file_block_id = *pos / OUICHEFS_BLOCK_SIZE;
 	        err = ouichefs_file_get_block(inode, file_block_id, &bh_block, 1);
 		if (err != 0) {
 			return err;
 		}
 
-		// Charge le bloc depuis le disque
+	        /* Load block from disk */
 		pr_debug("b_id : %llu, b_no : %llu\n", file_block_id, bh_block.b_blocknr);
 		bh_data = sb_bread(inode->i_sb, bh_block.b_blocknr);
 		if (!bh_data || IS_ERR(bh_data)) {
 			// gestion d'erreur TODO
-			pr_err("erreur lecture block numéro %llu\n", bh_block.b_blocknr);
+			pr_err("Read error on disk block number %llu\n", bh_block.b_blocknr);
 			return -EIO;
 		}
 		pr_debug("buffer size : %ld\n", bh_data->b_size);
 
-		// copie depuis l'utilisateur
+		/* Copy parameters */
 	        start = *pos % OUICHEFS_BLOCK_SIZE;
 		nb_bytes = min((bh_data->b_size - start),
 			       (count - retval));
+
+		/* Copy from user space */
 		err = copy_from_user(&(((char *) bh_data->b_data)[start]),
 				     &(buf[retval]), nb_bytes);
 		pr_debug("start : %lu, count : %lu, nb_bytes : %lu"
 			 ", err : %d, retval : %lu\n",
 			 start, count, nb_bytes, err, retval);
 
-		// Cas d'erreur de copie
+		/* Copy error case */
 		if (err) {
 			brelse(bh_data);
 			return -ENOMEM;
 		}
 
-		// Écrit le bloc sur le disque et libère
+		/* Write the block on the disk */
 		mark_buffer_dirty(bh_data);
 		sync_dirty_buffer(bh_data);
 		brelse(bh_data);
 
-		// Augmenter le nombre d'octets écrit et la position dans le fichier
+		/* Increment the written counter and pointer */
 		retval += nb_bytes;
 		*pos += nb_bytes;
 
 	}
 	
-	// MAJ de la taille du fichier
+	/* Update the file size if necessary */
 	inode->i_size = max(inode->i_size, *pos);
 	
-	pr_debug("total write %lu\n", retval);
+	pr_debug("total written %lu\n", retval);
 	return retval;
 }
 
+/**
+ * Write function with direct IO write.
+ *
+ * Note : only handles files with slices.
+ **/
 ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t count, loff_t *pos)
 {
 	size_t retval = 0;
@@ -384,10 +404,11 @@ ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t c
 	struct inode *inode = file->f_inode;
 	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(inode->i_sb);
 
-	/*if (*pos + count > 128) {
-		pr_err("TOO MUCH FOR A SMALL FILE\n");
-		return -EFBIG;
-	}*/
+	/* Limit write to a file size of 128 bytes */
+	/* if (*pos + count > 128) { */
+	/* 	pr_err("TOO MUCH FOR A SMALL FILE\n"); */
+	/* 	return -EFBIG; */
+	/* } */
 
 	while (retval < count) {
 		struct buffer_head *bh_data;
@@ -395,54 +416,52 @@ ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t c
 		slice_t slice;
 		sector_t file_slice_id;
 
-		// Recherche du slice à écrire
+	        /* Search slice to write */
 		file_slice_id = *pos / SLICE_SIZE;
 	        err = ouichefs_file_get_slice(inode, file_slice_id, &slice, 1);
 		if (err != 0) {
 			return err;
 		}
 
-		// Charge le bloc depuis le disque
+	        /* Load block from disk */
 		bh_data = sb_bread(inode->i_sb, ouichefs_slice_bno(slice));
 		if (!bh_data || IS_ERR(bh_data)) {
-			// gestion d'erreur TODO
-			pr_err("erreur lecture block numéro %u\n", ouichefs_slice_bno(slice));
+			pr_err("Read error on disk block number %u\n", ouichefs_slice_bno(slice));
 			return -EIO;
 		}
 		pr_debug("buffer size : %ld\n", bh_data->b_size);
 
-		// copie depuis l'utilisateur
+	        /* Copy parameters */
 	        start = *pos % SLICE_SIZE;
-
 		nb_bytes = min((SLICE_SIZE - start),
 			       (count - retval));
 
+		/* Copy from user space */
 		pr_debug("SLICE NO : %u\n", ouichefs_slice_sno(slice));
-		err = copy_from_user(&(((char *) bh_data->b_data)[(ouichefs_slice_sno(slice)+1)*128 + start]),
+		err = copy_from_user(&(((char *) bh_data->b_data)[(ouichefs_slice_sno(slice) + 1) * 128 + start]),
 				     &(buf[retval]), nb_bytes);
 		pr_debug("start : %lu, count : %lu, nb_bytes : %lu"
 			 ", err : %d, retval : %lu\n",
 			 start, count, nb_bytes, err, retval);
 
-		// Cas d'erreur de copie
+	        /* Copy error case */
 		if (err) {
 			brelse(bh_data);
 			return -ENOMEM;
 		}
 
-		// Écrit le bloc sur le disque et libère
+	        /* Write the block on the disk */
 		mark_buffer_dirty(bh_data);
 		sync_dirty_buffer(bh_data);
 		brelse(bh_data);
 
-		// Augmenter le nombre d'octets écrit et la position dans le fichier
+	        /* Increment the written counter and pointer */
 		retval += nb_bytes;
 		*pos += nb_bytes;
 	}
-	// MAJ du total data
-	sb_info->total_data_size += (*pos > inode->i_size)?(*pos - inode->i_size):0; 
-	
-	// MAJ de la taille du fichier
+
+	/* Update the file size and total data size if necessary */
+	sb_info->total_data_size += (*pos > inode->i_size)?(*pos - inode->i_size):0;
 	inode->i_size = max(inode->i_size, *pos);
 	
 	pr_debug("total write %lu\n", retval);
@@ -453,47 +472,50 @@ ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t c
  * entire block which contains the unique slice of a small file */
 long display_block(struct file *f)
 {
-	int err;
-	struct inode *ino = f->f_inode;
+	int ret = 0;
+	struct inode *inode = f->f_inode;
+	struct ouichefs_inode_info *i_info = OUICHEFS_INODE(inode);
+	struct super_block *sb = inode->i_sb;
+	struct ouichefs_file_index_block *index;
+	struct buffer_head *bh_index, *bh_data;
 
-	/* Only used for "small files" : size under 128o */
-	int i = 0;
-
-	slice_t slice;
-	err = ouichefs_file_get_slice(ino, i, &slice, 0);
-	if (err != 0) {
-		pr_err("GET SLICE ERROR\n");
-		return err;
+	/* Verify file is using slices */
+	if (inode->i_blocks != 0) {
+		pr_info("File is not using slices to store data\n");
+		return -EINVAL;
 	}
-	while (slice != 0) {
 
-		if (slice == 0) {
-			pr_err("PAS DE BLOC ALLOUE\n");
-			return -1;
+	/* Fetch index block from disk */
+	bh_index = sb_bread(sb, i_inode->index_block);
+	if (!bh_index)
+		return -EIO;
+	index = BH_INDEX(bh_index);
+	for (i = 0, j = 0; (i < (OUICHEFS_BLOCK_SIZE >> 2) - 1) && j < index->nr_slice; i++) {
+		/* Verify slice is allocated */
+		if (index->slices[i] != 0)
+			continue;
+		/* Fetch whole block for slice i*/
+		bh_data = sb_bread(sb, ouichefs_slice_bno(index->slices[i]));
+		if (!bh_data) {
+			pr_err("IO ERROR BLOCK %u\n", ouichefs_slice_bno(index->slices[i]));
+			ret = -EIO;
+			goto brelse;
 		}
-	
-		struct buffer_head *bh_data;
-		uint32_t bno = ouichefs_slice_bno(slice);
-		bh_data = sb_bread(ino->i_sb, bno);
-	
-		if (!bh_data || IS_ERR(bh_data)) {
-			pr_err("IO ERROR BLOCK %u\n", bno);
-			return -EIO;
-		}
-	
-		pr_info("AFFICHAGE DU CONTENU DU BLOC NUMERO %u\n",bno);
-		for (int i = 0; i < 32; i++) {
+
+		/* Print whole block */
+		pr_info("Showing content of block number %u\n", bno);
+		for (int k = 0; i < 32; i++) {
 			/* print the string with the special characters */
 			pr_info("%128pE\n", (bh_data->b_data + (128*i)));
 		}
-		i++;
-		err = ouichefs_file_get_slice(ino, i, &slice, 0);
-		if (err != 0) {
-			pr_err("GET SLICE ERROR\n");
-			return err;
-		}
+		
+		brelse(bh_data);
+		j++;
 	}
-	return 0;
+
+brelse:
+	brelse(bh_index);
+	return ret;
 }
 
 long ouichefs_ioctl(struct file *f, unsigned int nr, unsigned long arg)
