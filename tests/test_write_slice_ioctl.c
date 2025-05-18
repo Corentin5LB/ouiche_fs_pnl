@@ -4,7 +4,7 @@
 
 #define DISPLAY_BLOCK _IO(0x88, 'D')
 
-int main() {
+int main(){
         int f = open("/ouichefs/test_file", O_WRONLY | O_CREAT);
         if (write(f, "Hello SLICE 1\n", 15) == -1) {
                 return 1;
