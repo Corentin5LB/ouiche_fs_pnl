@@ -383,6 +383,7 @@ ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t c
 	int err = 0;
 	
 	struct inode *inode = file->f_inode;
+	struct ouichefs_sb_info *sb_info = OUICHEFS_SB(inode->i_sb);
 
 	if (*pos + count > 128) {
 		pr_err("TOO MUCH FOR A SMALL FILE\n");
@@ -417,7 +418,7 @@ ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t c
 		nb_bytes = min((SLICE_SIZE - start),
 			       (count - retval));
 
-		pr_info("SLICE NO : %u\n",ouichefs_slice_sno(slice));
+		pr_debug("SLICE NO : %u\n", ouichefs_slice_sno(slice));
 		err = copy_from_user(&(((char *) bh_data->b_data)[(ouichefs_slice_sno(slice)+1)*128 + start]),
 				     &(buf[retval]), nb_bytes);
 		pr_debug("start : %lu, count : %lu, nb_bytes : %lu"
@@ -440,7 +441,7 @@ ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t c
 		*pos += nb_bytes;
 	}
 	// MAJ du total data
-	sb_info += (*pos > inode->i_size)?(*pos - inode->i_size):0; 
+	sb_info->total_data_size += (*pos > inode->i_size)?(*pos - inode->i_size):0; 
 	
 	// MAJ de la taille du fichier
 	inode->i_size = max(inode->i_size, *pos);
