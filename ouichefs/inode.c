@@ -389,7 +389,7 @@ static int ouichefs_unlink(struct inode *dir, struct dentry *dentry)
 			if (file_block->blocks[i] == 0)
 				continue;
 			j++;
-			bh2 = sb_bread(sb, file_blocks[i]);
+			bh2 = sb_bread(sb, file_block->blocks[i]);
 			if (!bh2)
 				continue;
 			memset(bh2->b_data, 0, OUICHEFS_BLOCK_SIZE);

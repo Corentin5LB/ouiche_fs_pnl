@@ -489,6 +489,7 @@ long display_block(struct file *f)
 	struct super_block *sb = inode->i_sb;
 	struct ouichefs_file_index_block *index;
 	struct buffer_head *bh_index, *bh_data;
+	uint32_t bno;
 	int ret = 0;
 
 	/* Check if the file is using the slice system */
@@ -498,21 +499,22 @@ long display_block(struct file *f)
 	}
 
 	/* Fetch index block from disk */
-	bh_index = sb_bread(sb, i_inode->index_block);
+	bh_index = sb_bread(sb, i_info->index_block);
 	if (!bh_index)
 		return -EIO;
 	index = BH_INDEX(bh_index);
 
 	/* Go through every slice used by the file */
-	for (i = 0, j = 0; (i < (OUICHEFS_BLOCK_SIZE >> 2) - 1) && j < index->nr_slice; i++) {
+	for (int i = 0, j = 0; (i < (OUICHEFS_BLOCK_SIZE >> 2) - 1) && j < index->nr_slice; i++) {
 		/* Check if the slice is allocated */
 		if (index->slices[i] == 0)
 			continue;
 
 		/* Get the block where the i-th slice is stored */
-		bh_data = sb_bread(sb, ouichefs_slice_bno(index->slices[i]));
+		bno = ouichefs_slice_bno(index->slices[i]);
+		bh_data = sb_bread(sb, bno);
 		if (!bh_data) {
-			pr_err("IO ERROR BLOCK %u\n", ouichefs_slice_bno(index->slices[i]));
+			pr_err("IO ERROR BLOCK %u\n", bno);
 			ret = -EIO;
 			goto brelse;
 		}
@@ -520,7 +522,7 @@ long display_block(struct file *f)
 		/* Print the whole block content (escape special characters)
 		 * 32 lines * 128 ASCII characters, 1 line = 1 slice */
 		pr_info("Showing content of block number %u\n", bno);
-		for (int k = 0; i < 32; i++) {
+		for (int k = 0; k < 32; k++) {
 			pr_info("%128pE\n", (bh_data->b_data + (128*i)));
 		}
 		
