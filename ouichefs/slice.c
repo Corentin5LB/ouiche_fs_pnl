@@ -49,19 +49,21 @@ int ouichefs_file_get_slice(struct inode *inode, uint32_t slice_id, slice_t *sli
 		return -EIO;
 	index = BH_INDEX(bh_index);
 
+
+	pr_info("nb_slices : %u\n", index->nr_slice);
 	/* If the slice is not already allocated, allocate a new
 	 * slice for the file if the option create is enabled */
-	if (index->blocks[slice_id] == 0 && create) {
+	if (index->slices[slice_id] == 0 && create) {
 		ret = ouichefs_alloc_slice(sb, &slice);
 		if (ret)
 			goto brelse_index;
-		index->blocks[slice_id] = slice;
+		index->slices[slice_id] = slice;
 		index->nr_slice++;
 		mark_buffer_dirty(bh_index);
 		sync_dirty_buffer(bh_index);
 	}
 
-	*slice_result = index->blocks[slice_id];
+	*slice_result = index->slices[slice_id];
 
 brelse_index:
 	brelse(bh_index);
