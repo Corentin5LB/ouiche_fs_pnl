@@ -436,7 +436,7 @@ ssize_t ouichefs_slice_read(struct file *file, const char __user *buf, size_t co
 		slice_t slice;
 		sector_t file_slice_id;
 
-	        /* Search slice to write */
+	        /* Search slice to read */
 		file_slice_id = *pos / SLICE_SIZE;
 	        err = ouichefs_file_get_slice(inode, file_slice_id, &slice, 1);
 		if (err != 0) {
@@ -456,28 +456,34 @@ ssize_t ouichefs_slice_read(struct file *file, const char __user *buf, size_t co
 		nb_bytes = min((SLICE_SIZE - start),
 			       (count - retval));
 
-		/* Copy from user space */
-		pr_info("SLICE NO : %u\n", ouichefs_slice_sno(slice));
-		err = copy_from_user(&(((char *) bh_data->b_data)[(ouichefs_slice_sno(slice) + 1) * 128 + start]),
-				     &(buf[retval]), nb_bytes);
-		pr_info("start : %lu, count : %lu, nb_bytes : %lu"
-			 ", err : %d, retval : %lu\n",
-			 start, count, nb_bytes, err, retval);
+		/* Read bloc from disk */
+		pr_debug("b_id : %llu, b_no : %llu\n", file_slice_id, bh_block.b_blocknr);
+		bh_data = sb_bread(inode->i_sb, bh_block.b_blocknr);
+		if (!bh_data || IS_ERR(bh_data)) {
+			pr_err("Read error on slice number %llu\n", bh_block.b_blocknr);
+			return -EIO;
+		}
+		pr_debug("buffer size : %ld\n", bh_data->b_size);
 
-	        /* Copy error case */
+		/* Copy to user space */
+		err = copy_to_user(&buf[retval],
+					&(bh_data->b_data[start]),
+					nb_bytes);
+		
+		/* Copy error case */
 		if (err) {
-			brelse(bh_data);
 			return -ENOMEM;
 		}
-
-		// read
+		
+		/* Free read block */
+		brelse(bh_data);
 
 		/* Increment the written counter and pointer */
 		retval += nb_bytes;
 		*pos += nb_bytes;
 	}
 	pr_info("end pos = %llu",*pos);
-	pr_debug("total write %lu\n", retval);
+	pr_debug("total read %lu\n", retval);
 	return retval;
 }
 
