@@ -165,7 +165,7 @@ struct ouichefs_slice_metadata {
 	uint32_t sl_nr_free_slice; /* Number of free slices on the block */
 
 	/* Doubly linked-list of all the sliced blocks */
-	sector_t sl_next_block; /* Next sliced block */
+	uint32_t sl_next_block; /* Next sliced block */
 	uint32_t sl_prev_block; /* Previous sliced block */
 };
 
