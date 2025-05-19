@@ -469,7 +469,7 @@ ssize_t ouichefs_slice_write(struct file *file, const char __user *buf, size_t c
 
 		/* Copy from user space */
 		pr_info("SLICE NO : %u\n", ouichefs_slice_sno(slice));
-		err = copy_from_user(&(((char *) bh_data->b_data)[(ouichefs_slice_sno(slice) + 1) * 128 + start]),
+		err = copy_from_user(&(((char *) bh_data->b_data)[RW_SLICE(slice) + start]),
 				     &(buf[retval]), nb_bytes);
 		pr_info("start : %lu, count : %lu, nb_bytes : %lu"
 			 ", err : %d, retval : %lu\n",

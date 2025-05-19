@@ -211,6 +211,9 @@ static inline uint32_t ouichefs_slice_sno(slice_t slice)
 }
 
 
+#define RW_SLICE(slice_t) ((ouichefs_slice_sno(slice_t) + 1) * SLICE_SIZE)
+
+
 /* slice functions */
 int ouichefs_file_get_slice(struct inode *inode, uint32_t slice_id, slice_t *slice_result, int create);
 int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated);
