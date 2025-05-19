@@ -220,7 +220,9 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated);
 int ouichefs_free_slice(struct super_block *sb, slice_t slice);
 int ouichefs_small_file_to_large(struct inode *inode);
 int ouichefs_large_file_to_small(struct inode *inode);
-
+/* Slice defragmentation */
+int defrag_file(struct super_block *sb, struct inode *inode);
+int defrag_all_files(struct super_block *sb);
 
 
 /* Buffer head macro conversion */
@@ -235,6 +237,7 @@ int ouichefs_large_file_to_small(struct inode *inode);
 /* IO control to display all the blocks containing the slices of a file */
 #define DISPLAY_BLOCK _IO(0x88, 'B')
 #define DISPLAY_FILE _IO(0x88, 'F')
+#define DEFRAG_FILE _IO(0x88, 'D')
 
 
 /*******************************************************************************
