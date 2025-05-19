@@ -681,8 +681,12 @@ brelse:
 long ouichefs_ioctl(struct file *f, unsigned int nr, unsigned long arg)
 {
 	switch (nr) {
-		case DISPLAY_BLOCK: return display_block(f);
-		case DISPLAY_FILE: return display_file(f);
+	case DISPLAY_BLOCK:
+		return display_block(f);
+	case DISPLAY_FILE:
+		return display_file(f);
+	case DEFRAG_FILE:
+		return defrag_file(f->f_inode->i_sb ,f->f_inode);
 		default: return -1;
 	}
 }
