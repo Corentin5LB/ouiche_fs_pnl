@@ -276,8 +276,6 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated)
 			return ret;
 		}
 		release_slice(sb, f_meta);
-
-		sb_info->nr_sliced_blocks--;
 	}
 
 	/* synchronize the block with the disk */
