@@ -276,6 +276,8 @@ int ouichefs_alloc_slice(struct super_block *sb, slice_t *allocated)
 			return ret;
 		}
 		release_slice(sb, f_meta);
+
+		sb_info->nr_sliced_blocks--;
 	}
 
 	/* synchronize the block with the disk */
@@ -347,6 +349,7 @@ int ouichefs_free_slice(struct super_block *sb, slice_t slice)
 
 	/* Update the list of partially filled blocks */
 	if (f_meta->sl_nr_free_slice == 1) {
+		sb_info->nr_sliced_blocks++;
 		if (add_slice(sb, f_meta, bno))
 			goto io_err;
 	}
