@@ -443,6 +443,11 @@ ssize_t ouichefs_slice_read(struct file *file, const char __user *buf, size_t co
 			return err;
 		}
 
+		start = *pos % SLICE_SIZE;
+		nb_bytes = min((size_t) (inode->i_size - *pos),
+			       (size_t) min((SLICE_SIZE - start),
+					    (count - retval)));
+
 	        /* Load block from disk */
 		bh_data = sb_bread(inode->i_sb, ouichefs_slice_bno(slice));
 		if (!bh_data || IS_ERR(bh_data)) {
@@ -681,12 +686,8 @@ brelse:
 long ouichefs_ioctl(struct file *f, unsigned int nr, unsigned long arg)
 {
 	switch (nr) {
-	case DISPLAY_BLOCK:
-		return display_block(f);
-	case DISPLAY_FILE:
-		return display_file(f);
-	case DEFRAG_FILE:
-		return defrag_file(f->f_inode->i_sb ,f->f_inode);
+		case DISPLAY_BLOCK: return display_block(f);
+		case DISPLAY_FILE: return display_file(f);
 		default: return -1;
 	}
 }
